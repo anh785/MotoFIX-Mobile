@@ -24,6 +24,19 @@ export interface LoginResponse {
   user: AuthUser;
 }
 
+export interface MobileLoginResponse extends LoginResponse {
+  refreshToken: string;
+  refreshExpiresAt: string;
+}
+
+export interface MobileRefreshRequest {
+  refreshToken: string;
+}
+
+export interface MobileLogoutRequest {
+  refreshToken?: string | null;
+}
+
 export interface RegisterRequest {
   fullName: string;
   email: string;

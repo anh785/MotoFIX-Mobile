@@ -21,13 +21,12 @@ interface AuthState {
  * In-memory authentication session store inherited from MotoFIX-Frontend.
  *
  * Security invariant:
- * - Access Token is kept strictly in memory (NEVER stored in plain AsyncStorage).
- * - Refresh token persistence will be wired via expo-secure-store in Phase 02.
- * - Phase 01 initializes status to 'unauthenticated' because full auth bootstrap
- *   is implemented in Phase 02 (no mock auth or bypassed sessions).
+ * - Access Token is kept strictly in memory (NEVER persisted to AsyncStorage).
+ * - Refresh Token is stored hardware-backed via expo-secure-store (tokenStorage.ts).
+ * - Initializes status to 'bootstrapping' so RootRedirect & guards wait for bootstrapSession().
  */
 export const useAuthStore = create<AuthState>((set) => ({
-  status: 'unauthenticated',
+  status: 'bootstrapping',
   accessToken: null,
   user: null,
   sessionEpoch: 0,

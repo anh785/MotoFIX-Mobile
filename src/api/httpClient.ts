@@ -31,6 +31,9 @@ function requiresCsrfHeader(url?: string): boolean {
 function isAuthLifecycleEndpoint(url?: string): boolean {
   if (!url) return false;
   return (
+    url.endsWith('/mobile/auth/login') ||
+    url.endsWith('/mobile/auth/refresh') ||
+    url.endsWith('/mobile/auth/logout') ||
     url.endsWith('/auth/login') ||
     url.endsWith('/auth/refresh') ||
     url.endsWith('/auth/logout') ||
@@ -125,6 +128,27 @@ httpClient.interceptors.response.use(
       !isAuthLifecycleEndpoint(originalRequest.url) &&
       registeredAuthHooks.refreshToken
     ) {
+      const currentState = useAuthStore.getState();
+      if (
+        originalRequest._epoch !== undefined &&
+        originalRequest._epoch !== currentState.sessionEpoch
+      ) {
+        if (isSamePrincipal(originalRequest, currentState)) {
+          originalRequest._retry = true;
+          originalRequest._epoch = currentState.sessionEpoch;
+          originalRequest.headers.Authorization = `Bearer ${currentState.accessToken}`;
+          return httpClient(originalRequest as AxiosRequestConfig);
+        }
+        return Promise.reject(
+          new ApiError({
+            status: 0,
+            kind: 'CANCELED',
+            message: 'Phiên làm việc đã thay đổi.',
+            isCanceled: true,
+          }),
+        );
+      }
+
       originalRequest._retry = true;
       const outcome = await registeredAuthHooks.refreshToken();
 
@@ -143,6 +167,23 @@ httpClient.interceptors.response.use(
         originalRequest._epoch = latestState.sessionEpoch;
         originalRequest.headers.Authorization = `Bearer ${outcome.token}`;
         return httpClient(originalRequest as AxiosRequestConfig);
+      }
+
+      if (outcome.reason === 'STALE_EPOCH') {
+        const latestState = useAuthStore.getState();
+        if (isSamePrincipal(originalRequest, latestState)) {
+          originalRequest._epoch = latestState.sessionEpoch;
+          originalRequest.headers.Authorization = `Bearer ${latestState.accessToken}`;
+          return httpClient(originalRequest as AxiosRequestConfig);
+        }
+        return Promise.reject(
+          new ApiError({
+            status: 0,
+            kind: 'CANCELED',
+            message: 'Phiên làm việc đã thay đổi.',
+            isCanceled: true,
+          }),
+        );
       }
 
       if (outcome.reason === 'AUTH_INVALID') {

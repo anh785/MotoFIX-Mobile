@@ -1,4 +1,5 @@
 export * from './AppText';
+export * from './Avatar';
 export * from './BrandLogo';
 export * from './Button';
 export * from './Card';

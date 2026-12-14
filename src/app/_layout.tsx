@@ -1,21 +1,38 @@
-import { QueryClientProvider } from '@tanstack/react-query';
+import NetInfo from '@react-native-community/netinfo';
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { registerOfflineDetector } from '@/api/errorHandler';
 import { queryClient, subscribeAppStateFocus } from '@/api/queryClient';
 import { ToastProvider } from '@/components/ui';
+import { bootstrapSession } from '@/features/auth/services/sessionManager';
 import { MotoFixThemeProvider } from '@/theme';
 
 void SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   useEffect(() => {
+    let isDeviceOffline = false;
+    registerOfflineDetector(() => isDeviceOffline);
+
+    const unsubscribeNetInfo = NetInfo.addEventListener((state) => {
+      const online = Boolean(state.isConnected) && state.isInternetReachable !== false;
+      isDeviceOffline = !online;
+      onlineManager.setOnline(online);
+    });
+
     const unsubscribeFocus = subscribeAppStateFocus();
-    void SplashScreen.hideAsync();
+    void bootstrapSession().finally(() => {
+      void SplashScreen.hideAsync();
+    });
+
     return () => {
+      unsubscribeNetInfo();
       unsubscribeFocus();
+      registerOfflineDetector(null);
     };
   }, []);
 

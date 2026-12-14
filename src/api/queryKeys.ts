@@ -5,9 +5,6 @@ import type { UserRole } from '@/types/auth';
  * Every private query key is strictly scoped by (userId, activeRole).
  */
 export const queryKeys = {
-  health: {
-    check: ['health', 'check'] as const,
-  },
   auth: {
     all: ['auth'] as const,
     me: (userId: string | undefined, role: UserRole | null) =>

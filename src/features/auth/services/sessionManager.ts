@@ -1,6 +1,7 @@
 import { ApiError, normalizeApiError } from '@/api/errorHandler';
 import { registerHttpAuthHooks, type RefreshTokenHandler } from '@/api/httpClient';
 import { clearPrivateQueryCache } from '@/api/queryClient';
+import { wsClient } from '@/services/wsClient';
 import { useAuthStore } from '@/stores/authStore';
 import type {
   ChangePasswordRequest,
@@ -52,6 +53,7 @@ async function executeRefreshCall(startEpoch: number): Promise<RefreshOutcome> {
 
       await setStoredRefreshToken(response.refreshToken);
       useAuthStore.getState().setSession(response.accessToken, response.user);
+      wsClient.refreshAuthIfNeeded();
       return { ok: true, token: response.accessToken };
     } catch (error) {
       const apiError = error instanceof ApiError ? error : normalizeApiError(error);
@@ -105,14 +107,17 @@ export async function refreshSessionSingleFlight(): Promise<string | null> {
   return outcome.ok ? outcome.token : null;
 }
 
-// Wire Phase 02 auth hooks into centralized Axios httpClient
+// Wire Phase 02 auth hooks into centralized Axios httpClient and Phase 03 WS client
 registerHttpAuthHooks({
   refreshToken: refreshSessionDetailed,
   onSessionInvalidated: () => {
+    void wsClient.disconnect(true);
     void clearStoredRefreshToken();
     clearPrivateQueryCache();
   },
 });
+
+wsClient.registerAuthRecovery(refreshSessionSingleFlight);
 
 /**
  * Restores authenticated session on cold app start using SecureStore refresh token.
@@ -127,6 +132,7 @@ export function bootstrapSession(): Promise<boolean> {
     const store = useAuthStore.getState();
     if (store.accessToken && store.user) {
       store.setStatus('authenticated');
+      wsClient.connect();
       return true;
     }
 
@@ -140,11 +146,13 @@ export function bootstrapSession(): Promise<boolean> {
 
     const outcome = await refreshSessionDetailed();
     if (outcome.ok) {
+      wsClient.connect();
       return true;
     }
 
     const latestAfter = useAuthStore.getState();
     if (latestAfter.status === 'authenticated' && latestAfter.accessToken && latestAfter.user) {
+      wsClient.connect();
       return true;
     }
 
@@ -166,6 +174,7 @@ export async function performLogin(payload: LoginRequest): Promise<MobileLoginRe
   clearPrivateQueryCache();
   await setStoredRefreshToken(response.refreshToken);
   useAuthStore.getState().setSession(response.accessToken, response.user);
+  wsClient.connect();
   return response;
 }
 
@@ -185,6 +194,7 @@ export async function performLogout(): Promise<void> {
     }
   }
 
+  await wsClient.disconnect(true);
   await clearStoredRefreshToken();
   clearPrivateQueryCache();
   useAuthStore.getState().clearSession();
@@ -192,6 +202,7 @@ export async function performLogout(): Promise<void> {
 
 export async function performChangePassword(payload: ChangePasswordRequest): Promise<string> {
   const response = await changePasswordApi(payload);
+  await wsClient.disconnect(true);
   await clearStoredRefreshToken();
   clearPrivateQueryCache();
   useAuthStore.getState().clearSession();
@@ -213,5 +224,6 @@ export async function performSwitchRole(targetRole: SwitchableRole): Promise<Swi
 
   clearPrivateQueryCache();
   useAuthStore.getState().updateRoleSession(response.token, nextRole);
+  void wsClient.reconnectWithNewToken();
   return response;
 }

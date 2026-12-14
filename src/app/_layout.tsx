@@ -19,7 +19,9 @@ export default function RootLayout() {
     registerOfflineDetector(() => isDeviceOffline);
 
     const unsubscribeNetInfo = NetInfo.addEventListener((state) => {
-      const online = Boolean(state.isConnected) && state.isInternetReachable !== false;
+      // Use isConnected (not isInternetReachable) so local/dev LAN or Emulator Wi-Fi
+      // without Google connectivity-check ping never falsely pauses TanStack Query mutations.
+      const online = state.isConnected !== false;
       isDeviceOffline = !online;
       onlineManager.setOnline(online);
     });

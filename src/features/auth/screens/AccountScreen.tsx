@@ -84,7 +84,11 @@ function MenuRow({ icon, title, description, onPress, danger = false }: MenuRowP
  * Shared Account screen for CUSTOMER, PROVIDER, and ADMIN workspaces.
  * Mirrors MotoFIX-Frontend AccountPage.tsx responsive mobile layout without Web Footer.
  */
-export function AccountScreen() {
+export interface AccountScreenProps {
+  inTabBar?: boolean;
+}
+
+export function AccountScreen({ inTabBar = false }: AccountScreenProps = {}) {
   const { theme, themeName } = useAppTheme();
   const { showToast } = useToast();
   const router = useRouter();
@@ -151,6 +155,7 @@ export function AccountScreen() {
 
   return (
     <Screen
+      edges={inTabBar ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}
       header={<Header showBrand brandTheme={themeName} subtitle={workspaceSubtitle} />}
     >
       <View style={styles.container}>

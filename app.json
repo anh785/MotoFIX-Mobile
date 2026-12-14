@@ -51,7 +51,8 @@
           "isAndroidForegroundServiceEnabled": false
         }
       ],
-      "expo-video"
+      "expo-video",
+      "@rnmapbox/maps"
     ],
     "experiments": {
       "typedRoutes": true,

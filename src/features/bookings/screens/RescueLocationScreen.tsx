@@ -34,10 +34,9 @@ function formatCoordFallback(coord: MapCoordinate): string {
 /**
  * Step 1 of Rescue Request Flow (/customer/rescue).
  * Mirrors MotoFIX-Frontend RescueLocationPage.tsx responsive mobile layout & behavior:
- * - Intro (BƯỚC 1 / 2 · Xe đang ở đâu?)
- * - Card 1: Search input + full-width "Vị trí hiện tại" GPS button + 2-line suggestions + error alert
- * - Fixed-height bordered Mapbox MapFrame (prevents layout resize crash when dropdown opens/closes)
- * - Card 2: Green confirmedBox ("Đã xác nhận vị trí cứu hộ") + "Tiếp tục" button
+ * - Decoupled GPS acquisition (gpsRunIdRef) from reverse geocoding (latestIntentRef)
+ *   so gpsLoading stops immediately once device coordinates arrive.
+ * - Reverse geocoding runs non-blocking in background; coordinates remain selectable & confirmable.
  */
 export function RescueLocationScreen() {
   const { theme } = useAppTheme();
@@ -74,25 +73,37 @@ export function RescueLocationScreen() {
   const [results, setResults] = useState<GeocodingResult[]>([]);
   const [emptySearch, setEmptySearch] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const [addressLookupNote, setAddressLookupNote] = useState<string | null>(null);
   const [accuracyWarning, setAccuracyWarning] = useState<string | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [failedCoordForRetry, setFailedCoordForRetry] = useState<MapCoordinate | null>(null);
 
-  const requestSeqRef = useRef(0);
-  const activeAbortRef = useRef<AbortController | null>(null);
+  const isMountedRef = useRef(true);
+  const latestIntentRef = useRef(0);
+  const gpsRunIdRef = useRef(0);
+  const gpsAbortRef = useRef<AbortController | null>(null);
+  const geocodeAbortRef = useRef<AbortController | null>(null);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const beginRequest = useCallback(() => {
-    activeAbortRef.current?.abort();
-    const controller = new AbortController();
-    activeAbortRef.current = controller;
-    requestSeqRef.current += 1;
-    return { seq: requestSeqRef.current, signal: controller.signal };
+  const cancelPendingGeocode = useCallback(() => {
+    geocodeAbortRef.current?.abort();
+    geocodeAbortRef.current = null;
+  }, []);
+
+  const cancelPendingGps = useCallback(() => {
+    gpsRunIdRef.current += 1;
+    gpsAbortRef.current?.abort();
+    gpsAbortRef.current = null;
+    setGpsLoading(false);
   }, []);
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
-      activeAbortRef.current?.abort();
+      isMountedRef.current = false;
+      latestIntentRef.current += 1;
+      gpsAbortRef.current?.abort();
+      geocodeAbortRef.current?.abort();
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
       }
@@ -110,7 +121,7 @@ export function RescueLocationScreen() {
   }, [activeBooking, router]);
 
   const runForwardSearch = useCallback(
-    async (searchText: string, proximityCoord: MapCoordinate | null) => {
+    async (searchText: string, proximityCoord: MapCoordinate | null, intentId: number) => {
       const trimmed = searchText.trim();
       if (trimmed.length < 2) {
         setResults([]);
@@ -119,22 +130,26 @@ export function RescueLocationScreen() {
         return;
       }
 
-      const { seq, signal } = beginRequest();
+      cancelPendingGeocode();
+      const controller = new AbortController();
+      geocodeAbortRef.current = controller;
+
       setSearching(true);
       setLocationError(null);
       setEmptySearch(false);
 
       try {
         const found = await forwardGeocode(trimmed, {
-          signal,
+          signal: controller.signal,
           proximity: proximityCoord,
+          timeoutMs: 8_000,
         });
-        if (seq !== requestSeqRef.current) return;
+        if (!isMountedRef.current || intentId !== latestIntentRef.current) return;
         setResults(found);
         setEmptySearch(found.length === 0);
       } catch (err) {
         if (err instanceof Error && err.name === 'AbortError') return;
-        if (seq !== requestSeqRef.current) return;
+        if (!isMountedRef.current || intentId !== latestIntentRef.current) return;
         setResults([]);
         setEmptySearch(false);
         setLocationError(
@@ -143,20 +158,25 @@ export function RescueLocationScreen() {
             : 'Không thể tìm kiếm địa chỉ lúc này. Vui lòng thử lại.',
         );
       } finally {
-        if (seq === requestSeqRef.current) {
+        if (isMountedRef.current && intentId === latestIntentRef.current) {
           setSearching(false);
         }
       }
     },
-    [beginRequest],
+    [cancelPendingGeocode],
   );
 
   const handleQueryChange = (nextValue: string) => {
+    const intentId = ++latestIntentRef.current;
+    cancelPendingGps();
+    cancelPendingGeocode();
+
     setQuery(nextValue);
     // Clear prior confirmation whenever user edits address text so address and coordinates cannot drift.
     setConfirmed(null);
     saveConfirmedLocation(null);
     setLocationError(null);
+    setAddressLookupNote(null);
     setAccuracyWarning(null);
     setPermissionDenied(false);
     setFailedCoordForRetry(null);
@@ -167,8 +187,6 @@ export function RescueLocationScreen() {
     }
 
     if (nextValue.trim().length < 2) {
-      activeAbortRef.current?.abort();
-      requestSeqRef.current += 1;
       setSearching(false);
       setResults([]);
       return;
@@ -176,17 +194,18 @@ export function RescueLocationScreen() {
 
     const currentProximity = markerCoord;
     debounceTimerRef.current = setTimeout(() => {
-      void runForwardSearch(nextValue, currentProximity);
+      void runForwardSearch(nextValue, currentProximity, intentId);
     }, 350);
   };
 
   const handleSelectResult = (item: GeocodingResult) => {
     Keyboard.dismiss();
+    latestIntentRef.current += 1;
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
     }
-    activeAbortRef.current?.abort();
-    requestSeqRef.current += 1;
+    cancelPendingGps();
+    cancelPendingGeocode();
     setSearching(false);
     setResolvingAddress(false);
 
@@ -203,69 +222,103 @@ export function RescueLocationScreen() {
     setResults([]);
     setEmptySearch(false);
     setLocationError(null);
+    setAddressLookupNote(null);
     setAccuracyWarning(null);
     setPermissionDenied(false);
     setFailedCoordForRetry(null);
   };
 
+  /**
+   * Resolves human-readable address in background without blocking GPS loading or Tiếp tục CTA.
+   */
   const resolveCoordinateAddress = useCallback(
-    async (coord: MapCoordinate, accuracyM: number | null = null) => {
+    async (
+      coord: MapCoordinate,
+      accuracyM: number | null = null,
+      existingIntentId?: number,
+    ) => {
       if (!isValidCoordinate(coord.latitude, coord.longitude)) {
         setLocationError('Tọa độ vị trí không hợp lệ.');
         return;
       }
 
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
+      const isUserMapPick = existingIntentId === undefined;
+      const intentId = isUserMapPick ? ++latestIntentRef.current : existingIntentId;
+
+      if (isUserMapPick) {
+        if (debounceTimerRef.current) {
+          clearTimeout(debounceTimerRef.current);
+        }
+        cancelPendingGps();
+        setAccuracyWarning(null);
+        setPermissionDenied(false);
+        setLocationError(null);
       }
 
-      const { seq, signal } = beginRequest();
-      setConfirmed(null);
-      saveConfirmedLocation(null);
+      cancelPendingGeocode();
+      const controller = new AbortController();
+      geocodeAbortRef.current = controller;
+
+      const fallbackAddress = formatCoordFallback(coord);
+      const immediateConfirmed = {
+        address: fallbackAddress,
+        latitude: coord.latitude,
+        longitude: coord.longitude,
+        accuracyM,
+      };
+
       setMarkerCoord(coord);
+      setConfirmed(immediateConfirmed);
+      saveConfirmedLocation(immediateConfirmed);
       setResults([]);
       setEmptySearch(false);
-      setLocationError(null);
+      setAddressLookupNote(null);
       setFailedCoordForRetry(null);
       setResolvingAddress(true);
 
       try {
-        // NOTE: reverseGeocode expects (latitude, longitude) — fixed from swapped args bug in Phase 03!
-        const resolved = await reverseGeocode(coord.latitude, coord.longitude, { signal });
-        if (seq !== requestSeqRef.current) return;
+        const resolved = await reverseGeocode(coord.latitude, coord.longitude, {
+          signal: controller.signal,
+          timeoutMs: 6_000,
+        });
+        if (!isMountedRef.current || intentId !== latestIntentRef.current) return;
 
-        const finalAddress = resolved?.address || formatCoordFallback(coord);
-        const nextConfirmed = {
-          address: finalAddress,
-          latitude: coord.latitude,
-          longitude: coord.longitude,
-          accuracyM,
-        };
-        setQuery(finalAddress);
-        setConfirmed(nextConfirmed);
-        saveConfirmedLocation(nextConfirmed);
-        if (!resolved) {
-          setLocationError(
-            'Đã lấy tọa độ nhưng chưa tra cứu được tên đường. Bạn vẫn có thể tiếp tục với tọa độ này hoặc thử lại.',
-          );
+        if (resolved?.address) {
+          const resolvedConfirmed = {
+            address: resolved.address,
+            latitude: coord.latitude,
+            longitude: coord.longitude,
+            accuracyM,
+          };
+          setQuery(resolved.address);
+          setConfirmed(resolvedConfirmed);
+          saveConfirmedLocation(resolvedConfirmed);
+          setFailedCoordForRetry(null);
+          setAddressLookupNote(null);
+        } else {
+          setQuery(fallbackAddress);
           setFailedCoordForRetry(coord);
+          setAddressLookupNote(
+            'Chưa tra cứu được tên đường tại điểm này. Bạn vẫn có thể tiếp tục với tọa độ đã chọn.',
+          );
         }
       } catch (err) {
         if (err instanceof Error && err.name === 'AbortError') return;
-        if (seq !== requestSeqRef.current) return;
+        if (!isMountedRef.current || intentId !== latestIntentRef.current) return;
+        setQuery(fallbackAddress);
         setFailedCoordForRetry(coord);
-        setLocationError(
+        setAddressLookupNote(
           err instanceof MapboxGeocodingError
             ? err.message
-            : 'Đã lấy được tọa độ nhưng không thể tra cứu địa chỉ. Vui lòng thử lại hoặc chọn điểm khác.',
+            : 'Chưa tra cứu được tên đường. Bạn vẫn có thể tiếp tục bằng tọa độ này.',
         );
       } finally {
-        if (seq === requestSeqRef.current) {
+        if (isMountedRef.current && intentId === latestIntentRef.current) {
           setResolvingAddress(false);
         }
       }
     },
-    [beginRequest, saveConfirmedLocation],
+    [cancelPendingGeocode, cancelPendingGps, saveConfirmedLocation],
   );
 
   const handleUseGps = useCallback(async () => {
@@ -273,47 +326,61 @@ export function RescueLocationScreen() {
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
     }
-    activeAbortRef.current?.abort();
-    const gpsSeq = ++requestSeqRef.current;
+    cancelPendingGeocode();
+    gpsAbortRef.current?.abort();
+
+    const intentId = ++latestIntentRef.current;
+    const gpsRunId = ++gpsRunIdRef.current;
+    const gpsController = new AbortController();
+    gpsAbortRef.current = gpsController;
 
     setConfirmed(null);
     saveConfirmedLocation(null);
     setResults([]);
     setEmptySearch(false);
     setLocationError(null);
+    setAddressLookupNote(null);
     setAccuracyWarning(null);
     setPermissionDenied(false);
     setFailedCoordForRetry(null);
+    setResolvingAddress(false);
     setGpsLoading(true);
 
+    let gpsResult;
     try {
-      const gpsResult = await getCurrentDeviceLocation();
-      if (gpsSeq !== requestSeqRef.current) return;
-
-      if (!gpsResult.ok) {
-        if (gpsResult.code === 'PERMISSION_DENIED') {
-          setPermissionDenied(true);
-        }
-        setLocationError(gpsResult.message);
-        return;
-      }
-
-      if (gpsResult.accuracyM != null && gpsResult.accuracyM > 100) {
-        setAccuracyWarning(
-          `Độ chính xác GPS hiện tại khoảng ±${gpsResult.accuracyM} m. Bạn có thể kéo ghim trên bản đồ để chỉnh lại nếu cần.`,
-        );
-      }
-
-      await resolveCoordinateAddress(
-        { latitude: gpsResult.latitude, longitude: gpsResult.longitude },
-        gpsResult.accuracyM,
-      );
+      gpsResult = await getCurrentDeviceLocation({ signal: gpsController.signal });
     } finally {
-      if (gpsSeq === requestSeqRef.current) {
+      if (isMountedRef.current && gpsRunId === gpsRunIdRef.current) {
         setGpsLoading(false);
       }
     }
-  }, [resolveCoordinateAddress, saveConfirmedLocation]);
+
+    if (!isMountedRef.current || intentId !== latestIntentRef.current) {
+      return;
+    }
+
+    if (!gpsResult.ok) {
+      if (gpsResult.code === 'CANCELLED') return;
+      if (gpsResult.code === 'PERMISSION_DENIED') {
+        setPermissionDenied(true);
+      }
+      setLocationError(gpsResult.message);
+      return;
+    }
+
+    if (gpsResult.accuracyM != null && gpsResult.accuracyM > 100) {
+      setAccuracyWarning(
+        `Độ chính xác GPS hiện tại khoảng ±${gpsResult.accuracyM} m. Bạn có thể kéo ghim trên bản đồ để chỉnh lại nếu cần.`,
+      );
+    }
+
+    // Fire reverse geocoding non-blocking while coordinates & marker are already confirmed
+    void resolveCoordinateAddress(
+      { latitude: gpsResult.latitude, longitude: gpsResult.longitude },
+      gpsResult.accuracyM,
+      intentId,
+    );
+  }, [cancelPendingGeocode, resolveCoordinateAddress, saveConfirmedLocation]);
 
   const handleContinue = () => {
     if (!confirmed || !isValidCoordinate(confirmed.latitude, confirmed.longitude)) return;
@@ -365,7 +432,7 @@ export function RescueLocationScreen() {
   return (
     <Screen scroll padded keyboardAvoiding header={flowHeader}>
       <View style={styles.wrap}>
-        {/* Intro Block (matches FE RescueLocationPage) */}
+        {/* Intro Block */}
         <View style={styles.intro}>
           <AppText
             variant="caption"
@@ -432,13 +499,11 @@ export function RescueLocationScreen() {
             }}
           />
 
-          {(searching || resolvingAddress) && (
+          {searching ? (
             <AppText variant="caption" tone="subtext">
-              {resolvingAddress
-                ? 'Đang xác nhận địa chỉ từ tọa độ đã chọn...'
-                : 'Đang tìm kiếm địa chỉ...'}
+              Đang tìm kiếm địa chỉ...
             </AppText>
-          )}
+          ) : null}
 
           {results.length > 0 ? (
             <View
@@ -562,24 +627,13 @@ export function RescueLocationScreen() {
                       Mở cài đặt quyền vị trí
                     </AppText>
                   </Pressable>
-                ) : failedCoordForRetry ? (
-                  <Pressable
-                    onPress={() => {
-                      void resolveCoordinateAddress(failedCoordForRetry);
-                    }}
-                    style={styles.inlineLink}
-                  >
-                    <AppText variant="caption" tone="primary" weight={theme.fontWeights.bold}>
-                      Thử tra cứu địa chỉ lại
-                    </AppText>
-                  </Pressable>
                 ) : null}
               </View>
             </View>
           ) : null}
         </Card>
 
-        {/* Map Frame (fixed height matches FE mapFrame & avoids SurfaceView resize crash) */}
+        {/* Map Frame (fixed height 280px works cleanly on 360x800, 390x844, 412x915) */}
         <View
           style={[
             styles.mapFrame,
@@ -630,10 +684,39 @@ export function RescueLocationScreen() {
                 <AppText variant="body" weight={theme.fontWeights.semibold}>
                   {confirmed.address}
                 </AppText>
+                {resolvingAddress ? (
+                  <View style={styles.resolvingRow}>
+                    <ActivityIndicator size="small" color={theme.colors.success} />
+                    <AppText variant="caption" tone="subtext">
+                      Đang tra cứu tên đường...
+                    </AppText>
+                  </View>
+                ) : null}
                 <AppText variant="caption" tone="subtext">
                   Tọa độ: {confirmed.latitude.toFixed(5)}, {confirmed.longitude.toFixed(5)}
                   {confirmed.accuracyM != null ? ` · Sai số ±${confirmed.accuracyM} m` : ''}
                 </AppText>
+                {addressLookupNote && !resolvingAddress ? (
+                  <View style={styles.lookupNoteWrap}>
+                    <AppText variant="caption" tone="subtext">
+                      {addressLookupNote}
+                    </AppText>
+                    {failedCoordForRetry ? (
+                      <Pressable
+                        onPress={() => {
+                          void resolveCoordinateAddress(
+                            failedCoordForRetry,
+                            confirmed.accuracyM ?? null,
+                          );
+                        }}
+                      >
+                        <AppText variant="caption" tone="primary" weight={theme.fontWeights.bold}>
+                          Thử tra cứu lại
+                        </AppText>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ) : null}
               </View>
             </View>
           ) : (
@@ -647,7 +730,7 @@ export function RescueLocationScreen() {
             title="Tiếp tục"
             size="lg"
             fullWidth
-            disabled={!confirmed || resolvingAddress || gpsLoading}
+            disabled={!confirmed || gpsLoading}
             rightIcon={<Feather name="arrow-right" size={17} color={theme.colors.white} />}
             onPress={handleContinue}
           />
@@ -741,7 +824,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   mapFrame: {
-    height: 300,
+    height: 280,
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -762,7 +845,17 @@ const styles = StyleSheet.create({
   },
   confirmedCopy: {
     flex: 1,
-    gap: 2,
+    gap: 3,
+  },
+  resolvingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+  },
+  lookupNoteWrap: {
+    marginTop: 4,
+    gap: 3,
   },
   flex1: {
     flex: 1,

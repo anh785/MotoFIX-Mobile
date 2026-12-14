@@ -252,37 +252,41 @@ export function CustomerHomeScreen() {
           </View>
 
           <View style={styles.issueGrid}>
-            {COMMON_ISSUES.map((issue) => (
-              <Pressable
-                key={issue.id}
-                onPress={() => handleIssueClick(issue)}
-                disabled={isError}
-                accessibilityRole="button"
-                accessibilityLabel={issue.title}
-                style={({ pressed }) => [
-                  styles.issueBtn,
-                  {
-                    backgroundColor: pressed ? theme.colors.primaryLight : theme.colors.white,
-                    borderColor: pressed ? theme.colors.primary : theme.colors.border,
-                    borderRadius: theme.radii.default,
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.issueIconBox,
-                    {
-                      backgroundColor: theme.colors.primaryLight,
-                      borderRadius: theme.radii.default,
-                    },
-                  ]}
-                >
-                  <Feather name={issue.icon} size={19} color={theme.colors.primary} />
-                </View>
-                <AppText variant="bodyMedium" weight={theme.fontWeights.extrabold} numberOfLines={2}>
-                  {issue.title}
-                </AppText>
-              </Pressable>
+            {[COMMON_ISSUES.slice(0, 2), COMMON_ISSUES.slice(2, 4)].map((row, rowIdx) => (
+              <View key={rowIdx} style={styles.issueRow}>
+                {row.map((issue) => (
+                  <Pressable
+                    key={issue.id}
+                    onPress={() => handleIssueClick(issue)}
+                    disabled={isError}
+                    accessibilityRole="button"
+                    accessibilityLabel={issue.title}
+                    style={({ pressed }) => [
+                      styles.issueBtn,
+                      {
+                        backgroundColor: pressed ? theme.colors.primaryLight : theme.colors.white,
+                        borderColor: pressed ? theme.colors.primary : theme.colors.border,
+                        borderRadius: theme.radii.default,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.issueIconBox,
+                        {
+                          backgroundColor: theme.colors.primaryLight,
+                          borderRadius: theme.radii.default,
+                        },
+                      ]}
+                    >
+                      <Feather name={issue.icon} size={19} color={theme.colors.primary} />
+                    </View>
+                    <AppText variant="bodyMedium" weight={theme.fontWeights.extrabold} numberOfLines={2}>
+                      {issue.title}
+                    </AppText>
+                  </Pressable>
+                ))}
+              </View>
             ))}
           </View>
         </Card>
@@ -414,12 +418,14 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   issueGrid: {
+    gap: 10,
+  },
+  issueRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: 10,
   },
   issueBtn: {
-    width: '48.4%',
+    flex: 1,
     borderWidth: 1,
     padding: 14,
     gap: 9,

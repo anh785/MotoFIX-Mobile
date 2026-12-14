@@ -163,3 +163,113 @@ test('reverseGeocode validates (latitude, longitude) order and passes correct qu
     globalThis.fetch = originalFetch;
   }
 });
+
+test('acquireDeviceLocation fast-paths High accuracy without calling Balanced or lastKnown', async () => {
+  let balancedCalled = false;
+  let lastKnownCalled = false;
+  const result = await acquireDeviceLocation(
+    createBaseAdapter({
+      getCurrentPositionAsync: async ({ accuracy }) => {
+        if (accuracy === 3) balancedCalled = true;
+        return {
+          coords: { latitude: 10.77, longitude: 106.7, accuracy: 8 },
+          timestamp: Date.now(),
+        };
+      },
+      getLastKnownPositionAsync: async () => {
+        lastKnownCalled = true;
+        return null;
+      },
+    }),
+  );
+  assert.equal(result.ok, true);
+  assert.equal(balancedCalled, false);
+  assert.equal(lastKnownCalled, false);
+});
+
+test('acquireDeviceLocation aborts immediately via AbortSignal and skips all fallbacks', async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  let lastKnownCalled = false;
+
+  const promise = acquireDeviceLocation(
+    createBaseAdapter({
+      getCurrentPositionAsync: () => {
+        calls += 1;
+        return new Promise((resolve) => {
+          setTimeout(
+            () =>
+              resolve({
+                coords: { latitude: 10.77, longitude: 106.7, accuracy: 10 },
+                timestamp: Date.now(),
+              }),
+            500,
+          );
+        });
+      },
+      getLastKnownPositionAsync: async () => {
+        lastKnownCalled = true;
+        return null;
+      },
+    }),
+    { signal: controller.signal, highTimeoutMs: 5000, balancedTimeoutMs: 5000 },
+  );
+
+  setTimeout(() => controller.abort(), 20);
+  const result = await promise;
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.equal(result.code, 'CANCELLED');
+  }
+  assert.equal(calls, 1);
+  assert.equal(lastKnownCalled, false);
+});
+
+test('acquireDeviceLocation returns TIMEOUT when both High and Balanced exceed timeout', async () => {
+  const result = await acquireDeviceLocation(
+    createBaseAdapter({
+      getCurrentPositionAsync: () =>
+        new Promise((resolve) => {
+          setTimeout(
+            () =>
+              resolve({
+                coords: { latitude: 10.77, longitude: 106.7, accuracy: 10 },
+                timestamp: Date.now(),
+              }),
+            500,
+          );
+        }),
+      getLastKnownPositionAsync: async () => null,
+    }),
+    { highTimeoutMs: 25, balancedTimeoutMs: 25 },
+  );
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.equal(result.code, 'TIMEOUT');
+  }
+});
+
+test('reverseGeocode rejects with MapboxGeocodingError(NETWORK) when timeoutMs expires', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (_input, init) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener(
+        'abort',
+        () => {
+          const err = new Error('Aborted');
+          err.name = 'AbortError';
+          reject(err);
+        },
+        { once: true },
+      );
+    });
+
+  try {
+    await assert.rejects(
+      () => reverseGeocode(10.762913, 106.682171, { timeoutMs: 30 }),
+      (err) => err instanceof MapboxGeocodingError && err.code === 'NETWORK',
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

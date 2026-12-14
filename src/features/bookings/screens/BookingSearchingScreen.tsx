@@ -1,6 +1,6 @@
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
 import { Header, Screen } from '@/components/layout';
@@ -31,13 +31,32 @@ import type { ActiveBooking, BookingOfferSummary } from '@/types/booking';
 import {
   formatCountdownSeconds,
   formatDistanceMeters,
-  formatRouteDuration,
-  formatShortBookingCode,
   formatVnd,
   parseBackendDateTime,
 } from '@/utils/formatters';
 
-const FLOW_STEPS = ['Tìm thợ', 'Thợ đến', 'Kiểm tra', 'Sửa chữa', 'Thanh toán'] as const;
+const FLOW_STEPS = ['Tìm thợ', 'Thợ đến', 'Khám xe', 'Sửa xe', 'Thanh toán'] as const;
+
+function getRadiusForRound(
+  round: number | null | undefined,
+  serverRadius: number | null | undefined,
+): number {
+  if (typeof serverRadius === 'number' && serverRadius > 0) return serverRadius;
+  switch (round) {
+    case 2:
+      return 6;
+    case 3:
+      return 10;
+    default:
+      return 3;
+  }
+}
+
+function getNextRoundRadius(currentRound: number): number | null {
+  if (currentRound === 1) return 6;
+  if (currentRound === 2) return 10;
+  return null;
+}
 
 function OfferDetailModal({
   offer,
@@ -57,8 +76,7 @@ function OfferDetailModal({
 
   const displayName =
     offer.businessName || publicProfile?.businessName || offer.fullName || 'Thợ sửa xe MotoFix';
-  const distanceLabel = formatDistanceMeters(offer.distanceM);
-  const routeLabel = formatRouteDuration(offer.routeDurationSeconds);
+  const distanceLabel = formatDistanceMeters(offer.distanceM) ?? 'Chưa có';
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
@@ -73,7 +91,9 @@ function OfferDetailModal({
           ]}
         >
           <View style={styles.modalHeader}>
-            <AppText variant="h3">Chi tiết báo giá</AppText>
+            <AppText variant="h3" weight={theme.fontWeights.extrabold}>
+              Chi tiết thợ sửa xe
+            </AppText>
             <Pressable onPress={onClose} hitSlop={8} accessibilityRole="button">
               <Feather name="x" size={22} color={theme.colors.text} />
             </Pressable>
@@ -83,18 +103,13 @@ function OfferDetailModal({
             <View style={styles.providerHeadRow}>
               <Avatar name={displayName} src={offer.avatarUrl} size="lg" />
               <View style={styles.flex1}>
-                <AppText variant="h3" numberOfLines={2}>
+                <AppText variant="h3" weight={theme.fontWeights.extrabold} numberOfLines={2}>
                   {displayName}
                 </AppText>
-                {offer.fullName && offer.businessName ? (
-                  <AppText variant="caption" tone="subtext">
-                    Thợ: {offer.fullName}
-                  </AppText>
-                ) : null}
                 <AppText variant="caption" tone="subtext">
                   {offer.ratingCount > 0 && offer.ratingAvg != null
-                    ? `★ ${offer.ratingAvg.toFixed(1)} (${offer.ratingCount} đánh giá)`
-                    : 'Chưa có đánh giá'}
+                    ? `★ ${offer.ratingAvg.toFixed(1)} · ${offer.ratingCount} đánh giá`
+                    : 'Mới · 0 đánh giá'}
                 </AppText>
               </View>
             </View>
@@ -113,57 +128,52 @@ function OfferDetailModal({
             <View style={styles.detailGrid}>
               <View style={styles.detailCell}>
                 <AppText variant="caption" tone="subtext">
-                  Chi phí dự kiến
+                  Thời gian dự kiến đến
                 </AppText>
-                <AppText variant="bodyMedium" tone="primary" weight={theme.fontWeights.bold}>
-                  {offer.estimatedMin != null && offer.estimatedMax != null
-                    ? `${formatVnd(offer.estimatedMin)} – ${formatVnd(offer.estimatedMax)}`
-                    : offer.estimatedMin != null
-                      ? formatVnd(offer.estimatedMin)
-                      : 'Thương lượng trực tiếp'}
+                <AppText variant="bodyMedium" weight={theme.fontWeights.semibold}>
+                  {offer.estimatedArrivalMinutes != null
+                    ? `${offer.estimatedArrivalMinutes} phút`
+                    : 'Chưa báo'}
                 </AppText>
               </View>
 
               <View style={styles.detailCell}>
                 <AppText variant="caption" tone="subtext">
-                  Thời gian đến dự kiến
+                  Khoảng cách đường bộ
                 </AppText>
                 <AppText variant="bodyMedium" weight={theme.fontWeights.semibold}>
-                  {offer.estimatedArrivalMinutes != null
-                    ? `Khoảng ${offer.estimatedArrivalMinutes} phút`
-                    : routeLabel || 'Chưa xác định'}
+                  {distanceLabel}
                 </AppText>
               </View>
 
-              {distanceLabel ? (
-                <View style={styles.detailCell}>
-                  <AppText variant="caption" tone="subtext">
-                    Khoảng cách
-                  </AppText>
-                  <AppText variant="bodyMedium" weight={theme.fontWeights.semibold}>
-                    {distanceLabel}
-                    {routeLabel ? ` (${routeLabel})` : ''}
-                  </AppText>
-                </View>
-              ) : null}
+              <View style={styles.detailCell}>
+                <AppText variant="caption" tone="subtext">
+                  Khoảng giá dự kiến
+                </AppText>
+                <AppText variant="bodyMedium" tone="primary" weight={theme.fontWeights.extrabold}>
+                  {offer.estimatedMin != null && offer.estimatedMax != null
+                    ? `${formatVnd(offer.estimatedMin)} – ${formatVnd(offer.estimatedMax)}`
+                    : offer.estimatedMin != null
+                      ? formatVnd(offer.estimatedMin)
+                      : 'Chưa báo'}
+                </AppText>
+              </View>
             </View>
 
-            {offer.note ? (
-              <View
-                style={[
-                  styles.noteBox,
-                  {
-                    backgroundColor: theme.colors.gray,
-                    borderRadius: theme.radii.default,
-                  },
-                ]}
-              >
-                <AppText variant="label" tone="subtext">
-                  GHI CHÚ TỪ THỢ
-                </AppText>
-                <AppText variant="body">{offer.note}</AppText>
-              </View>
-            ) : null}
+            <View
+              style={[
+                styles.noteBox,
+                {
+                  backgroundColor: theme.colors.gray,
+                  borderRadius: theme.radii.default,
+                },
+              ]}
+            >
+              <AppText variant="label" tone="subtext">
+                DỰ ĐOÁN SỰ CỐ VÀ GHI CHÚ CỦA THỢ
+              </AppText>
+              <AppText variant="body">{offer.note || 'Thợ chưa thêm ghi chú.'}</AppText>
+            </View>
           </ScrollView>
 
           <View style={styles.modalActions}>
@@ -183,9 +193,20 @@ function OfferDetailModal({
 
 /**
  * Customer Searching & Offer Selection Screen.
- * Mirrors MotoFIX-Frontend BookingSearchingPage.tsx using native Mapbox + STOMP + TanStack Query.
+ * Mirrors MotoFIX-Frontend BookingSearchingPage.tsx responsive mobile layout:
+ * - FlowLayout header ("Đang tìm thợ" + MotoFix logo mark)
+ * - Numbered 1..5 flowStepBar ("Tìm thợ", "Thợ đến", "Khám xe", "Sửa xe", "Thanh toán")
+ * - Mapbox map with dynamic radius circle + floating searchBanner
+ * - Sheet card: title + compact Hủy đơn, "Yêu cầu của bạn" strip, 2-col stats,
+ *   searchRoundBox with countdown + auto-refetch, offer cards, waiting state, footer link.
  */
-export function BookingSearchingScreen({ booking }: { booking: ActiveBooking }) {
+export function BookingSearchingScreen({
+  booking,
+  onRefetchBooking,
+}: {
+  booking: ActiveBooking;
+  onRefetchBooking?: () => void | Promise<unknown>;
+}) {
   const { theme } = useAppTheme();
   const { showToast } = useToast();
   const router = useRouter();
@@ -202,8 +223,8 @@ export function BookingSearchingScreen({ booking }: { booking: ActiveBooking }) 
   const [confirmOffer, setConfirmOffer] = useState<BookingOfferSummary | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
+  const countdownVerifiedForRef = useRef<string | null>(null);
 
-  // Tick every 1s for search round cooldown & offer expiry countdowns
   useEffect(() => {
     const id = setInterval(() => {
       setNowMs(Date.now());
@@ -215,17 +236,31 @@ export function BookingSearchingScreen({ booking }: { booking: ActiveBooking }) 
     () => parseBackendDateTime(booking.nextSearchAvailableAt),
     [booking.nextSearchAvailableAt],
   );
-  const remainingSearchSec =
-    nextSearchMs != null ? Math.max(0, Math.ceil((nextSearchMs - nowMs) / 1000)) : 0;
+  const remainingWaitSec =
+    nextSearchMs != null && Number.isFinite(nextSearchMs)
+      ? Math.max(0, Math.ceil((nextSearchMs - nowMs) / 1000))
+      : null;
 
-  const searchRound = booking.searchRound ?? 1;
-  const searchRadiusKm = booking.searchRadiusKm;
+  // When countdown reaches 0, ask Backend to confirm real canSearchAgain eligibility (matches FE)
+  useEffect(() => {
+    if (
+      booking.status !== 'SEARCHING' ||
+      !booking.nextSearchAvailableAt ||
+      booking.canSearchAgain ||
+      remainingWaitSec !== 0
+    ) {
+      return;
+    }
+    const tokenKey = `${booking.id}:${booking.searchRound}:${booking.nextSearchAvailableAt}`;
+    if (countdownVerifiedForRef.current === tokenKey) return;
+    countdownVerifiedForRef.current = tokenKey;
+    void onRefetchBooking?.();
+  }, [booking, remainingWaitSec, onRefetchBooking]);
+
+  const currentRound = booking.searchRound ?? 1;
+  const currentRadiusKm = getRadiusForRound(currentRound, booking.searchRadiusKm);
+  const nextRadiusKm = getNextRoundRadius(currentRound);
   const totalProviders = booking.totalProviders ?? 0;
-
-  const canExpandNow =
-    Boolean(booking.canSearchAgain) ||
-    (searchRound < 3 && nextSearchMs != null && remainingSearchSec <= 0);
-  const isMaxRound = searchRound >= 3 && !booking.canSearchAgain;
 
   const acceptedOffers = useMemo(() => {
     const list = offersQuery.data ?? [];
@@ -238,11 +273,11 @@ export function BookingSearchingScreen({ booking }: { booking: ActiveBooking }) 
   }, [offersQuery.data, nowMs]);
 
   const handleExpandSearch = async () => {
+    if (!booking.canSearchAgain || nextRadiusKm == null || triggerSearchRound.isPending) return;
     try {
       const res = await triggerSearchRound.mutateAsync();
       showToast(
-        res.message ||
-          `Đã mở rộng tìm kiếm sang vòng ${res.searchRound ?? res.round} (${res.searchRadiusKm ?? res.radiusKm} km).`,
+        res.message || `Đã mở rộng tìm kiếm lên ${res.searchRadiusKm ?? res.radiusKm} km`,
         'success',
       );
     } catch (err) {
@@ -252,12 +287,12 @@ export function BookingSearchingScreen({ booking }: { booking: ActiveBooking }) 
   };
 
   const handleConfirmSelectOffer = async () => {
-    if (!confirmOffer) return;
+    if (!confirmOffer || selectOffer.isPending) return;
     try {
       await selectOffer.mutateAsync(confirmOffer.offerId || confirmOffer.id);
       setConfirmOffer(null);
       setDetailOffer(null);
-      showToast('Đã chọn thợ thành công!', 'success');
+      showToast('Đã chọn thợ thành công! Đang chuyển sang theo dõi đơn.', 'success');
     } catch (err) {
       const apiErr = normalizeApiError(err);
       setConfirmOffer(null);
@@ -273,15 +308,18 @@ export function BookingSearchingScreen({ booking }: { booking: ActiveBooking }) 
     try {
       await cancelBooking.mutateAsync(cancelReason);
       setCancelOpen(false);
-      showToast('Đã hủy yêu cầu cứu hộ.', 'success');
+      showToast('Đã hủy đơn cứu hộ', 'success');
       router.replace('/customer');
     } catch (err) {
       const apiErr = normalizeApiError(err);
       setCancelOpen(false);
-      showToast(apiErr.message || 'Không thể hủy yêu cầu cứu hộ lúc này.', 'error');
+      showToast(apiErr.message || 'Không thể hủy đơn cứu hộ lúc này.', 'error');
     }
   };
 
+  const vehicleTitle =
+    [booking.vehicleBrand, booking.vehicleModel].filter(Boolean).join(' ').trim() ||
+    'Xe máy cứu hộ';
   const vehicleText = [
     booking.vehicleBrand,
     booking.vehicleModel,
@@ -294,42 +332,64 @@ export function BookingSearchingScreen({ booking }: { booking: ActiveBooking }) 
     <Screen
       header={
         <Header
-          title="Đang tìm thợ gần bạn"
-          subtitle={formatShortBookingCode(booking.id)}
+          title="Đang tìm thợ"
+          subtitle="MotoFix · Khách hàng"
           showBack
-          onBack={() => router.replace('/customer')}
+          onBack={() => router.replace('/customer/bookings')}
           rightSlot={
-            <Pressable
-              onPress={() => setSummaryOpen(true)}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Xem chi tiết yêu cầu"
-            >
-              <Feather name="file-text" size={20} color={theme.colors.text} />
-            </Pressable>
+            <Image
+              source={require('../../../../assets/images/logo-mark.png')}
+              style={styles.headerBrandMark}
+              resizeMode="contain"
+              accessibilityLabel="MotoFix"
+            />
           }
         />
       }
     >
       <View style={styles.container}>
-        {/* 5-step Progress Bar */}
-        <View style={styles.stepsRow}>
+        {/* Numbered 5-step Progress Bar (matches FE .flowStepBar) */}
+        <View
+          style={[
+            styles.flowStepBar,
+            {
+              backgroundColor: theme.colors.white,
+              borderColor: theme.colors.border,
+              borderRadius: theme.radii.default,
+            },
+          ]}
+        >
           {FLOW_STEPS.map((label, idx) => {
             const active = idx === 0;
             return (
-              <View key={label} style={styles.stepItem}>
+              <View key={label} style={styles.flowStep}>
                 <View
                   style={[
-                    styles.stepBar,
+                    styles.stepNode,
                     {
-                      backgroundColor: active ? theme.colors.primary : theme.colors.border,
+                      backgroundColor: active ? theme.colors.primary : theme.colors.gray,
+                      borderColor: active ? theme.colors.primary : theme.colors.border,
                     },
                   ]}
-                />
+                >
+                  <AppText
+                    variant="caption"
+                    weight={theme.fontWeights.extrabold}
+                    style={{
+                      color: active ? theme.colors.white : theme.colors.subtext,
+                      fontSize: 11,
+                    }}
+                  >
+                    {idx + 1}
+                  </AppText>
+                </View>
                 <AppText
                   variant="caption"
-                  tone={active ? 'primary' : 'subtext'}
-                  weight={active ? theme.fontWeights.semibold : theme.fontWeights.regular}
+                  weight={active ? theme.fontWeights.extrabold : theme.fontWeights.semibold}
+                  style={{
+                    color: active ? theme.colors.primaryDark : theme.colors.subtext,
+                    fontSize: 11,
+                  }}
                   numberOfLines={1}
                 >
                   {label}
@@ -339,252 +399,374 @@ export function BookingSearchingScreen({ booking }: { booking: ActiveBooking }) 
           })}
         </View>
 
-        {wsStatus === 'reconnecting' ? (
-          <View
-            style={[
-              styles.wsBanner,
-              {
-                backgroundColor: theme.colors.warningLight,
-                borderRadius: theme.radii.default,
-              },
-            ]}
-          >
-            <Feather name="wifi-off" size={14} color={theme.colors.warning} />
-            <AppText variant="caption" tone="warning" style={styles.flex1}>
-              Kết nối realtime đang được khôi phục. Dữ liệu vẫn tự động cập nhật định kỳ.
-            </AppText>
-          </View>
-        ) : null}
-
-        {/* Mapbox Map with Dynamic Search Radius Circle */}
+        {/* Mapbox Map with Dynamic Radius Circle & Floating Status Banner */}
         <View
           style={[
             styles.mapCard,
             {
               borderColor: theme.colors.border,
-              borderRadius: theme.radii.md,
+              borderRadius: theme.radii.default,
             },
           ]}
         >
           <MotoFixMap
             marker={{ latitude: booking.latitude, longitude: booking.longitude }}
-            radiusKm={searchRadiusKm}
+            radiusKm={currentRadiusKm}
             interactiveMarker={false}
             style={styles.mapHeight}
           />
+          <View
+            style={[
+              styles.searchBanner,
+              theme.shadows.md,
+              {
+                backgroundColor: theme.colors.white,
+                borderColor: theme.colors.primaryBorder,
+                borderRadius: theme.radii.default,
+              },
+            ]}
+          >
+            <Feather
+              name={acceptedOffers.length > 0 ? 'check-circle' : 'search'}
+              size={18}
+              color={acceptedOffers.length > 0 ? theme.colors.success : theme.colors.primary}
+            />
+            <View style={styles.flex1}>
+              <AppText variant="body" weight={theme.fontWeights.extrabold} numberOfLines={1}>
+                {acceptedOffers.length > 0 ? 'Đã có thợ phản hồi' : 'Đang kết nối thợ sửa xe'}
+              </AppText>
+              <AppText variant="caption" tone="subtext" numberOfLines={1}>
+                Vòng {currentRound}/3 · Phạm vi {currentRadiusKm} km
+                {wsStatus === 'reconnecting' ? ' · Đang đồng bộ dự phòng' : ''}
+              </AppText>
+            </View>
+          </View>
         </View>
 
-        {/* Search Round & Stats Card */}
-        <Card padding="md" style={styles.statusCard}>
-          <View style={styles.statusHead}>
-            <StatusBadge label="Đang tìm thợ" tone="info" dot />
-            <AppText variant="caption" tone="subtext" weight={theme.fontWeights.semibold}>
-              Vòng {searchRound}/3
-              {searchRadiusKm != null ? ` · Bán kính ${searchRadiusKm} km` : ''}
+        {/* Main Sheet Card (matches FE .searchSheet) */}
+        <Card padding="sm" style={styles.sheetCard}>
+          <View style={[styles.sheetHeader, { borderBottomColor: theme.colors.borderSubtle }]}>
+            <View style={styles.flex1}>
+              <AppText variant="h3" weight={theme.fontWeights.extrabold}>
+                {acceptedOffers.length > 0 ? 'Thợ đã đồng ý' : 'Đang tìm thợ...'}
+              </AppText>
+              <AppText variant="caption" tone="subtext" numberOfLines={1}>
+                {vehicleTitle} · {booking.address || 'Theo tọa độ GPS'}
+              </AppText>
+            </View>
+            <Button
+              title="Hủy đơn"
+              variant="danger"
+              size="sm"
+              disabled={cancelBooking.isPending}
+              onPress={() => setCancelOpen(true)}
+            />
+          </View>
+
+          {/* Request Summary Strip */}
+          <View
+            style={[
+              styles.sheetBooking,
+              {
+                backgroundColor: theme.colors.primaryLight,
+                borderColor: theme.colors.primaryBorder,
+                borderRadius: theme.radii.default,
+              },
+            ]}
+          >
+            <View style={styles.sheetBookingHead}>
+              <View style={styles.inlineIconTitle}>
+                <Feather name="clipboard" size={14} color={theme.colors.text} />
+                <AppText variant="caption" weight={theme.fontWeights.extrabold}>
+                  Yêu cầu của bạn
+                </AppText>
+              </View>
+              <Pressable
+                onPress={() => setSummaryOpen(true)}
+                hitSlop={8}
+                accessibilityRole="button"
+                style={styles.inlineBtnLink}
+              >
+                <AppText variant="caption" tone="primary" weight={theme.fontWeights.bold}>
+                  Xem lại
+                </AppText>
+                <Feather name="chevron-right" size={14} color={theme.colors.primary} />
+              </Pressable>
+            </View>
+            <AppText variant="caption" tone="subtext" numberOfLines={2}>
+              {vehicleTitle} · {booking.problemDescription}
             </AppText>
           </View>
 
+          {/* 2-Column Stats */}
           <View style={styles.statsRow}>
-            <View style={[styles.statBox, { backgroundColor: theme.colors.gray }]}>
-              <AppText variant="h2" tone="primary">
-                {totalProviders}
-              </AppText>
-              <AppText variant="caption" tone="subtext">
-                Thợ đã nhận thông báo
-              </AppText>
-            </View>
-            <View style={[styles.statBox, { backgroundColor: theme.colors.gray }]}>
-              <AppText variant="h2" tone="success">
-                {acceptedOffers.length}
-              </AppText>
-              <AppText variant="caption" tone="subtext">
-                Thợ đã gửi báo giá
-              </AppText>
-            </View>
-          </View>
-
-          {canExpandNow ? (
-            <Button
-              title={
-                triggerSearchRound.isPending
-                  ? 'Đang mở rộng bán kính...'
-                  : 'Mở rộng bán kính tìm kiếm'
-              }
-              variant="secondary"
-              loading={triggerSearchRound.isPending}
-              onPress={() => {
-                void handleExpandSearch();
-              }}
-              fullWidth
-            />
-          ) : isMaxRound ? (
             <View
               style={[
-                styles.infoBox,
+                styles.statBox,
                 {
-                  backgroundColor: theme.colors.warningLight,
+                  backgroundColor: theme.colors.gray,
                   borderRadius: theme.radii.default,
                 },
               ]}
             >
-              <Feather name="info" size={16} color={theme.colors.warning} />
-              <AppText variant="caption" tone="warning" style={styles.flex1}>
-                {acceptedOffers.length === 0
-                  ? 'Đã mở rộng bán kính tìm kiếm tối đa nhưng chưa có thợ nhận đơn. Bạn có thể tiếp tục chờ thêm hoặc hủy yêu cầu.'
-                  : 'Đã mở rộng đến bán kính tìm kiếm tối đa. Hãy chọn một thợ phù hợp bên dưới.'}
+              <AppText variant="h2" weight={theme.fontWeights.extrabold}>
+                {totalProviders}
+              </AppText>
+              <AppText variant="caption" tone="subtext" align="center">
+                Thợ đã được gửi yêu cầu
               </AppText>
             </View>
-          ) : remainingSearchSec > 0 ? (
-            <AppText variant="caption" tone="subtext" align="center">
-              Có thể mở rộng bán kính tìm kiếm sau {formatCountdownSeconds(remainingSearchSec)}
-            </AppText>
-          ) : null}
-        </Card>
-
-        {/* Offers Section */}
-        <View style={styles.offersSection}>
-          <View style={styles.offersHead}>
-            <AppText variant="h3">Báo giá từ thợ ({acceptedOffers.length})</AppText>
-            <Pressable
-              onPress={() => {
-                void offersQuery.refetch();
-              }}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Làm mới danh sách báo giá"
+            <View
+              style={[
+                styles.statBox,
+                {
+                  backgroundColor:
+                    acceptedOffers.length > 0 ? theme.colors.successLight : theme.colors.gray,
+                  borderRadius: theme.radii.default,
+                },
+              ]}
             >
-              <AppText variant="caption" tone="primary" weight={theme.fontWeights.semibold}>
-                Làm mới
+              <AppText
+                variant="h2"
+                weight={theme.fontWeights.extrabold}
+                tone={acceptedOffers.length > 0 ? 'success' : 'default'}
+              >
+                {acceptedOffers.length}
               </AppText>
-            </Pressable>
+              <AppText variant="caption" tone="subtext" align="center">
+                Thợ đã đồng ý
+              </AppText>
+            </View>
           </View>
 
-          {offersQuery.isLoading ? (
-            <Card padding="md">
-              <LoadingIndicator message="Đang tải danh sách báo giá..." />
-            </Card>
-          ) : offersQuery.isError ? (
-            <Card padding="md">
-              <ErrorState
-                title="Không thể tải danh sách báo giá"
-                description={normalizeApiError(offersQuery.error).message}
-                onRetry={() => {
-                  void offersQuery.refetch();
+          {/* Search Round & Expand Box */}
+          <View
+            style={[
+              styles.searchRoundBox,
+              {
+                backgroundColor: theme.colors.gray,
+                borderColor: theme.colors.border,
+                borderRadius: theme.radii.default,
+              },
+            ]}
+          >
+            <View style={styles.roundRow}>
+              <View style={styles.inlineIconTitle}>
+                <Feather name="radio" size={15} color={theme.colors.primary} />
+                <AppText variant="caption" weight={theme.fontWeights.bold}>
+                  Vòng {currentRound}/3 ({currentRadiusKm} km)
+                </AppText>
+              </View>
+              {nextRadiusKm != null && remainingWaitSec != null && remainingWaitSec > 0 ? (
+                <View
+                  style={[
+                    styles.countdownBadge,
+                    { backgroundColor: theme.colors.white, borderColor: theme.colors.border },
+                  ]}
+                >
+                  <Feather name="clock" size={12} color={theme.colors.subtext} />
+                  <AppText variant="caption" tone="subtext" weight={theme.fontWeights.semibold}>
+                    Mở rộng sau {formatCountdownSeconds(remainingWaitSec)}
+                  </AppText>
+                </View>
+              ) : null}
+            </View>
+
+            {acceptedOffers.length === 0 && nextRadiusKm != null ? (
+              <Button
+                title={
+                  booking.canSearchAgain
+                    ? `Mở rộng bán kính lên ${nextRadiusKm} km`
+                    : `Chờ hết thời gian để mở rộng lên ${nextRadiusKm} km`
+                }
+                variant="secondary"
+                size="sm"
+                fullWidth
+                disabled={!booking.canSearchAgain || triggerSearchRound.isPending}
+                loading={triggerSearchRound.isPending}
+                onPress={() => {
+                  void handleExpandSearch();
                 }}
               />
-            </Card>
-          ) : acceptedOffers.length === 0 ? (
-            <Card padding="md" style={styles.waitingCard}>
-              <LoadingIndicator
-                message={
-                  totalProviders > 0
-                    ? 'Đang chờ thợ phản hồi báo giá. Danh sách sẽ tự động cập nhật ngay khi có thợ nhận đơn...'
-                    : 'Chưa tìm thấy thợ sẵn sàng trong bán kính hiện tại...'
-                }
-              />
-            </Card>
-          ) : (
-            <View style={styles.offersList}>
-              {acceptedOffers.map((offer) => {
-                const displayName =
-                  offer.businessName || offer.fullName || 'Thợ sửa xe MotoFix';
-                const distanceLabel = formatDistanceMeters(offer.distanceM);
-                const routeLabel = formatRouteDuration(offer.routeDurationSeconds);
-                const expMs = parseBackendDateTime(offer.expiresAt);
-                const expSec =
-                  expMs != null ? Math.max(0, Math.ceil((expMs - nowMs) / 1000)) : null;
+            ) : null}
 
-                return (
-                  <Card key={offer.offerId || offer.id} padding="md" style={styles.offerCard}>
-                    <View style={styles.providerHeadRow}>
-                      <Avatar name={displayName} src={offer.avatarUrl} size="md" />
-                      <View style={styles.flex1}>
-                        <AppText
-                          variant="bodyMedium"
-                          weight={theme.fontWeights.semibold}
-                          numberOfLines={1}
-                        >
-                          {displayName}
-                        </AppText>
-                        <AppText variant="caption" tone="subtext">
-                          {offer.ratingCount > 0 && offer.ratingAvg != null
-                            ? `★ ${offer.ratingAvg.toFixed(1)} (${offer.ratingCount})`
-                            : 'Chưa có đánh giá'}
-                          {distanceLabel ? ` · ${distanceLabel}` : ''}
-                        </AppText>
+            {acceptedOffers.length === 0 && nextRadiusKm == null ? (
+              <View style={styles.maxRoundNotice}>
+                <AppText variant="caption" tone="subtext">
+                  Đã quét tới bán kính tối đa 10 km nhưng chưa có thợ đồng ý. Bạn có thể tiếp tục
+                  chờ phản hồi hoặc hủy đơn.
+                </AppText>
+                <Button
+                  title="Hủy đơn cứu hộ"
+                  variant="danger"
+                  size="sm"
+                  fullWidth
+                  onPress={() => setCancelOpen(true)}
+                />
+              </View>
+            ) : null}
+          </View>
+
+          {/* Offers List / Waiting State */}
+          {offersQuery.isLoading ? (
+            <LoadingIndicator message="Đang tải danh sách báo giá..." />
+          ) : offersQuery.isError ? (
+            <ErrorState
+              title="Không thể tải danh sách báo giá"
+              description={normalizeApiError(offersQuery.error).message}
+              onRetry={() => {
+                void offersQuery.refetch();
+              }}
+            />
+          ) : acceptedOffers.length > 0 ? (
+            <View style={styles.offersSection}>
+              <View style={styles.sheetSubhead}>
+                <AppText variant="body" weight={theme.fontWeights.extrabold}>
+                  Danh sách thợ đã đồng ý
+                </AppText>
+                <StatusBadge label={`${acceptedOffers.length} thợ`} tone="info" />
+              </View>
+
+              <View style={styles.offersList}>
+                {acceptedOffers.map((offer) => {
+                  const providerName = offer.businessName || offer.fullName || 'Thợ MotoFix';
+                  const distanceLabel = formatDistanceMeters(offer.distanceM) ?? 'Chưa có';
+                  const routeMinutes =
+                    offer.routeDurationSeconds != null
+                      ? Math.max(1, Math.round(offer.routeDurationSeconds / 60))
+                      : null;
+
+                  return (
+                    <View
+                      key={offer.offerId || offer.id}
+                      style={[
+                        styles.offerCard,
+                        {
+                          backgroundColor: theme.colors.white,
+                          borderColor: theme.colors.border,
+                          borderRadius: theme.radii.default,
+                        },
+                      ]}
+                    >
+                      <View style={styles.providerHeadRow}>
+                        <Avatar name={providerName} src={offer.avatarUrl} size="md" />
+                        <View style={styles.flex1}>
+                          <AppText
+                            variant="bodyMedium"
+                            weight={theme.fontWeights.extrabold}
+                            numberOfLines={1}
+                          >
+                            {providerName}
+                          </AppText>
+                          <AppText variant="caption" tone="subtext" numberOfLines={1}>
+                            {offer.ratingAvg != null ? `★ ${offer.ratingAvg.toFixed(1)}` : '★ Mới'} ·{' '}
+                            {offer.ratingCount} đánh giá · {distanceLabel}
+                          </AppText>
+                        </View>
+                        <StatusBadge label="Đồng ý" tone="success" />
                       </View>
-                      {expSec != null ? (
-                        <StatusBadge
-                          label={`Còn ${formatCountdownSeconds(expSec)}`}
-                          tone="warning"
-                        />
-                      ) : null}
-                    </View>
 
-                    <View style={styles.offerMetricsRow}>
-                      <View style={styles.flex1}>
-                        <AppText variant="caption" tone="subtext">
-                          Giá dự kiến
-                        </AppText>
+                      <View style={styles.offerMetricsRow}>
+                        <View style={styles.etaColumn}>
+                          {offer.estimatedArrivalMinutes != null ? (
+                            <View style={styles.metricLine}>
+                              <Feather name="clock" size={13} color={theme.colors.subtext} />
+                              <AppText variant="caption" tone="subtext">
+                                Thợ dự kiến: {offer.estimatedArrivalMinutes} phút
+                              </AppText>
+                            </View>
+                          ) : null}
+                          {routeMinutes != null ? (
+                            <View style={styles.metricLine}>
+                              <Feather name="navigation" size={13} color={theme.colors.subtext} />
+                              <AppText variant="caption" tone="subtext">
+                                Lộ trình Mapbox: ~{routeMinutes} phút
+                              </AppText>
+                            </View>
+                          ) : null}
+                        </View>
+
                         <AppText
                           variant="bodyMedium"
                           tone="primary"
-                          weight={theme.fontWeights.bold}
+                          weight={theme.fontWeights.extrabold}
                         >
                           {offer.estimatedMin != null && offer.estimatedMax != null
                             ? `${formatVnd(offer.estimatedMin)} – ${formatVnd(offer.estimatedMax)}`
                             : offer.estimatedMin != null
                               ? formatVnd(offer.estimatedMin)
-                              : 'Liên hệ'}
+                              : 'Chưa báo'}
                         </AppText>
                       </View>
-                      <View style={styles.etaCol}>
-                        <AppText variant="caption" tone="subtext">
-                          Dự kiến đến
+
+                      {offer.note ? (
+                        <AppText variant="caption" tone="subtext" numberOfLines={2}>
+                          Ghi chú: {offer.note}
                         </AppText>
-                        <AppText variant="bodyMedium" weight={theme.fontWeights.semibold}>
-                          {offer.estimatedArrivalMinutes != null
-                            ? `${offer.estimatedArrivalMinutes} phút`
-                            : routeLabel || '—'}
-                        </AppText>
+                      ) : null}
+
+                      <View style={styles.offerBtnsRow}>
+                        <Button
+                          title="Xem chi tiết"
+                          variant="secondary"
+                          size="sm"
+                          onPress={() => setDetailOffer(offer)}
+                          style={styles.flex1}
+                        />
+                        <Button
+                          title="Chọn thợ"
+                          size="sm"
+                          disabled={selectOffer.isPending}
+                          onPress={() => setConfirmOffer(offer)}
+                          style={styles.flex1}
+                        />
                       </View>
                     </View>
-
-                    {offer.note ? (
-                      <AppText variant="caption" tone="subtext" numberOfLines={2}>
-                        “{offer.note}”
-                      </AppText>
-                    ) : null}
-
-                    <View style={styles.offerBtnsRow}>
-                      <Button
-                        title="Chi tiết"
-                        variant="secondary"
-                        size="sm"
-                        onPress={() => setDetailOffer(offer)}
-                        style={styles.flex1}
-                      />
-                      <Button
-                        title="Chọn thợ này"
-                        size="sm"
-                        onPress={() => setConfirmOffer(offer)}
-                        style={styles.flex1}
-                      />
-                    </View>
-                  </Card>
-                );
-              })}
+                  );
+                })}
+              </View>
+            </View>
+          ) : (
+            <View
+              style={[
+                styles.waitingOffers,
+                {
+                  backgroundColor: theme.colors.gray,
+                  borderRadius: theme.radii.default,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.waitingRing,
+                  { backgroundColor: theme.colors.primaryLight },
+                ]}
+              >
+                <Feather name="tool" size={20} color={theme.colors.primary} />
+              </View>
+              <View style={styles.flex1}>
+                <AppText variant="bodyMedium" weight={theme.fontWeights.bold}>
+                  Đang chờ thợ phản hồi
+                </AppText>
+                <AppText variant="caption" tone="subtext">
+                  {totalProviders > 0
+                    ? `Yêu cầu đã được gửi đến ${totalProviders} thợ phù hợp trong bán kính ${currentRadiusKm} km.`
+                    : `Hiện chưa có thợ trực tuyến khả dụng trong bán kính ${currentRadiusKm} km.`}
+                </AppText>
+              </View>
             </View>
           )}
-        </View>
 
-        {/* Cancel Rescue Request */}
-        <Button
-          title="Hủy yêu cầu cứu hộ"
-          variant="danger"
-          onPress={() => setCancelOpen(true)}
-          fullWidth
-        />
+          <Pressable
+            onPress={() => router.replace('/customer/bookings')}
+            accessibilityRole="button"
+            style={styles.sheetFooterLink}
+          >
+            <AppText variant="caption" tone="primary" weight={theme.fontWeights.bold}>
+              Về trang Đơn của tôi
+            </AppText>
+          </Pressable>
+        </Card>
       </View>
 
       {/* Request Summary Modal */}
@@ -602,7 +784,9 @@ export function BookingSearchingScreen({ booking }: { booking: ActiveBooking }) 
             ]}
           >
             <View style={styles.modalHeader}>
-              <AppText variant="h3">Thông tin yêu cầu cứu hộ</AppText>
+              <AppText variant="h3" weight={theme.fontWeights.extrabold}>
+                Thông tin yêu cầu cứu hộ
+              </AppText>
               <Pressable onPress={() => setSummaryOpen(false)} hitSlop={8}>
                 <Feather name="x" size={22} color={theme.colors.text} />
               </Pressable>
@@ -662,11 +846,11 @@ export function BookingSearchingScreen({ booking }: { booking: ActiveBooking }) 
         title="Xác nhận chọn thợ"
         description={
           confirmOffer
-            ? `Bạn muốn chọn ${confirmOffer.businessName || confirmOffer.fullName || 'thợ này'} cho yêu cầu cứu hộ? Các báo giá khác sẽ tự động được đóng lại.`
+            ? `Bạn muốn chọn ${confirmOffer.businessName || confirmOffer.fullName || 'thợ này'} thực hiện đơn cứu hộ? Sau khi xác nhận, hệ thống sẽ kết nối trực tiếp hai bên.`
             : ''
         }
-        confirmLabel="Xác nhận chọn"
-        cancelLabel="Quay lại"
+        confirmLabel="Xác nhận chọn thợ"
+        cancelLabel="Xem lại danh sách"
         loading={selectOffer.isPending}
         onConfirm={() => {
           void handleConfirmSelectOffer();
@@ -674,12 +858,15 @@ export function BookingSearchingScreen({ booking }: { booking: ActiveBooking }) 
         onClose={() => setConfirmOffer(null)}
       />
 
-      {/* Cancel Booking Modal with Optional Reason */}
+      {/* Cancel Booking Modal */}
       <Modal
         visible={cancelOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => setCancelOpen(false)}
+        onRequestClose={() => {
+          setCancelOpen(false);
+          setCancelReason('');
+        }}
       >
         <View style={styles.modalBackdrop}>
           <View
@@ -688,26 +875,31 @@ export function BookingSearchingScreen({ booking }: { booking: ActiveBooking }) 
               { backgroundColor: theme.colors.surface, borderRadius: theme.radii.lg },
             ]}
           >
-            <AppText variant="h3">Hủy yêu cầu cứu hộ?</AppText>
+            <AppText variant="h3" weight={theme.fontWeights.extrabold}>
+              Hủy đơn cứu hộ
+            </AppText>
             <AppText variant="body" tone="subtext">
-              Yêu cầu tìm thợ hiện tại sẽ dừng lại. Bạn có thể nhập lý do hủy (không bắt buộc).
+              Bạn có chắc chắn muốn hủy yêu cầu cứu hộ đang tìm thợ này không?
             </AppText>
             <Input
-              label="Lý do hủy (tùy chọn)"
-              placeholder="Ví dụ: Đã tự khắc phục được, đợi lâu..."
+              label="Lý do hủy đơn (không bắt buộc)"
+              placeholder="Ví dụ: Đã tự xử lý được sự cố"
               value={cancelReason}
               onChangeText={setCancelReason}
               maxLength={300}
             />
             <View style={styles.modalActions}>
               <Button
-                title="Giữ lại"
+                title="Tiếp tục tìm thợ"
                 variant="secondary"
-                onPress={() => setCancelOpen(false)}
+                onPress={() => {
+                  setCancelOpen(false);
+                  setCancelReason('');
+                }}
                 style={styles.flex1}
               />
               <Button
-                title="Xác nhận hủy"
+                title="Xác nhận hủy đơn"
                 variant="danger"
                 loading={cancelBooking.isPending}
                 onPress={() => {
@@ -724,46 +916,86 @@ export function BookingSearchingScreen({ booking }: { booking: ActiveBooking }) 
 }
 
 const styles = StyleSheet.create({
+  headerBrandMark: {
+    width: 32,
+    height: 32,
+  },
   container: {
-    gap: 14,
+    gap: 12,
     paddingBottom: 24,
   },
-  stepsRow: {
+  flowStepBar: {
     flexDirection: 'row',
-    gap: 6,
-  },
-  stepItem: {
-    flex: 1,
     gap: 4,
-    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderWidth: 1,
   },
-  stepBar: {
-    width: '100%',
-    height: 4,
-    borderRadius: 2,
-  },
-  wsBanner: {
-    flexDirection: 'row',
+  flowStep: {
+    flex: 1,
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    gap: 4,
+  },
+  stepNode: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   mapCard: {
     borderWidth: 1,
     overflow: 'hidden',
+    position: 'relative',
   },
   mapHeight: {
-    height: 220,
+    height: 230,
   },
-  statusCard: {
+  searchBanner: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    right: 10,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  sheetCard: {
     gap: 12,
   },
-  statusHead: {
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  sheetBooking: {
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 4,
+  },
+  sheetBookingHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+  },
+  inlineIconTitle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  inlineBtnLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
   },
   statsRow: {
     flexDirection: 'row',
@@ -772,31 +1004,48 @@ const styles = StyleSheet.create({
   statBox: {
     flex: 1,
     padding: 12,
-    borderRadius: 10,
     alignItems: 'center',
     gap: 2,
   },
-  infoBox: {
+  searchRoundBox: {
+    borderWidth: 1,
+    padding: 12,
+    gap: 10,
+  },
+  roundRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
     gap: 8,
-    padding: 10,
+  },
+  countdownBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  maxRoundNotice: {
+    gap: 8,
   },
   offersSection: {
     gap: 10,
   },
-  offersHead: {
+  sheetSubhead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  waitingCard: {
-    paddingVertical: 18,
+    gap: 8,
   },
   offersList: {
-    gap: 12,
+    gap: 10,
   },
   offerCard: {
+    borderWidth: 1,
+    padding: 14,
     gap: 10,
   },
   providerHeadRow: {
@@ -808,15 +1057,37 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 10,
+    flexWrap: 'wrap',
   },
-  etaCol: {
-    alignItems: 'flex-end',
+  etaColumn: {
+    gap: 3,
+  },
+  metricLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   offerBtnsRow: {
     flexDirection: 'row',
     gap: 10,
-    marginTop: 2,
+  },
+  waitingOffers: {
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  waitingRing: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetFooterLink: {
+    alignSelf: 'center',
+    paddingVertical: 4,
   },
   modalBackdrop: {
     flex: 1,

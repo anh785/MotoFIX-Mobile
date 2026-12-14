@@ -402,23 +402,22 @@ export function RescueDetailsScreen() {
             Mô tả ngắn gọn để thợ chuẩn bị dụng cụ phù hợp.
           </AppText>
         </View>
-        {/* Confirmed Location Chip */}
-        <Card padding="md" style={styles.locationCard}>
+        {/* Confirmed Location Chip (matches FE .locationChip) */}
+        <View
+          style={[
+            styles.locationChip,
+            {
+              backgroundColor: theme.colors.primaryLight,
+              borderColor: theme.colors.primaryBorder,
+              borderRadius: theme.radii.default,
+            },
+          ]}
+        >
           <View style={styles.locationRow}>
-            <View
-              style={[
-                styles.locationIconBox,
-                {
-                  backgroundColor: theme.colors.primaryLight,
-                  borderRadius: theme.radii.default,
-                },
-              ]}
-            >
-              <Feather name="map-pin" size={18} color={theme.colors.primary} />
-            </View>
+            <Feather name="map-pin" size={18} color={theme.colors.primary} />
             <View style={styles.flex1}>
-              <AppText variant="label" tone="subtext">
-                VỊ TRÍ CỨU HỘ
+              <AppText variant="caption" tone="subtext" weight={theme.fontWeights.bold}>
+                Vị trí cứu hộ đã xác nhận
               </AppText>
               <AppText variant="bodyMedium" weight={theme.fontWeights.semibold} numberOfLines={2}>
                 {confirmedLocation.address}
@@ -430,12 +429,12 @@ export function RescueDetailsScreen() {
               accessibilityRole="button"
               accessibilityLabel="Đổi vị trí cứu hộ"
             >
-              <AppText variant="caption" tone="primary" weight={theme.fontWeights.semibold}>
+              <AppText variant="caption" tone="primary" weight={theme.fontWeights.bold}>
                 Đổi vị trí
               </AppText>
             </Pressable>
           </View>
-        </Card>
+        </View>
 
         {/* Saved Vehicle Selector */}
         <Card padding="md" style={styles.sectionCard}>
@@ -526,7 +525,7 @@ export function RescueDetailsScreen() {
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
                 label="Hãng xe *"
-                placeholder="Ví dụ: Honda, Yamaha, Suzuki..."
+                placeholder="Ví dụ: Honda"
                 value={value}
                 onBlur={onBlur}
                 onChangeText={(text) => {
@@ -544,7 +543,7 @@ export function RescueDetailsScreen() {
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
                 label="Dòng xe *"
-                placeholder="Ví dụ: Air Blade, Wave Alpha, Exciter..."
+                placeholder="Ví dụ: Vision"
                 value={value}
                 onBlur={onBlur}
                 onChangeText={(text) => {
@@ -561,8 +560,9 @@ export function RescueDetailsScreen() {
             name="vehicleLicensePlate"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
-                label="Biển số xe (tùy chọn)"
-                placeholder="Ví dụ: 59X3-123.45"
+                label="Biển số xe"
+                placeholder="Ví dụ: 59X2-123.45"
+                hint="Tùy chọn, tối đa 30 ký tự"
                 autoCapitalize="characters"
                 value={value ?? ''}
                 onBlur={onBlur}
@@ -611,14 +611,19 @@ export function RescueDetailsScreen() {
         {/* Media Attachments */}
         <Card padding="md" style={styles.sectionCard}>
           <View style={styles.sectionHeaderRow}>
-            <View>
-              <AppText variant="h3">Ảnh / Video sự cố</AppText>
+            <View style={styles.flex1}>
+              <AppText variant="h3">
+                Ảnh / video sự cố{' '}
+                <AppText variant="caption" tone="subtext">
+                  (không bắt buộc)
+                </AppText>
+              </AppText>
               <AppText variant="caption" tone="subtext">
-                Tối đa {MAX_BOOKING_MEDIA_FILES} tệp (ảnh ≤ 5 MB, video ≤ 50 MB)
+                Ảnh JPG/PNG/WebP tối đa 5 MB · Video MP4/MOV/WebM tối đa 50 MB
               </AppText>
             </View>
             <AppText variant="caption" tone="subtext" weight={theme.fontWeights.semibold}>
-              {mediaItems.length}/{MAX_BOOKING_MEDIA_FILES}
+              {mediaItems.length}/{MAX_BOOKING_MEDIA_FILES} tệp
             </AppText>
           </View>
 
@@ -711,9 +716,10 @@ export function RescueDetailsScreen() {
 
         {/* Submit CTA */}
         <Button
-          title={createBooking.isPending ? 'Đang gửi yêu cầu...' : 'Gửi yêu cầu cứu hộ'}
+          title={createBooking.isPending ? 'Đang gửi yêu cầu cứu hộ...' : 'Gửi yêu cầu cứu hộ'}
           loading={createBooking.isPending}
           disabled={createBooking.isPending || hasUploadingMedia}
+          leftIcon={<Feather name="send" size={16} color={theme.colors.white} />}
           onPress={() => {
             void handleSubmit(onSubmit)();
           }}
@@ -772,19 +778,15 @@ const styles = StyleSheet.create({
     gap: 16,
     paddingBottom: 24,
   },
-  locationCard: {
-    gap: 6,
+  locationChip: {
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
   },
   locationRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-  },
-  locationIconBox: {
-    width: 38,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   sectionCard: {
     gap: 12,

@@ -26,12 +26,11 @@ import { BOOKING_STATUS_META, getBookingFlowStepIndex } from '@/types/booking';
 import { canCustomerCancelBooking } from '@/utils/bookingRules';
 import {
   formatBackendDateTime,
-  formatShortBookingCode,
   formatVnd,
 } from '@/utils/formatters';
 import { BookingSearchingScreen } from './BookingSearchingScreen';
 
-const FLOW_STEPS = ['Tìm thợ', 'Thợ đến', 'Kiểm tra', 'Sửa chữa', 'Thanh toán'] as const;
+const FLOW_STEPS = ['Tìm thợ', 'Thợ đến', 'Khám xe', 'Sửa xe', 'Thanh toán'] as const;
 
 /**
  * Customer Booking Detail Screen (/customer/bookings/[bookingId]).
@@ -79,7 +78,12 @@ export function CustomerBookingScreen() {
   }
 
   if (booking.status === 'SEARCHING') {
-    return <BookingSearchingScreen booking={booking} />;
+    return (
+      <BookingSearchingScreen
+        booking={booking}
+        onRefetchBooking={() => detailQuery.refetch()}
+      />
+    );
   }
 
   const meta = BOOKING_STATUS_META[booking.status] ?? {
@@ -115,9 +119,17 @@ export function CustomerBookingScreen() {
       header={
         <Header
           title="Chi tiết đơn cứu hộ"
-          subtitle={formatShortBookingCode(booking.id)}
+          subtitle="MotoFix · Khách hàng"
           showBack
           onBack={() => router.replace('/customer/bookings')}
+          rightSlot={
+            <Image
+              source={require('../../../../assets/images/logo-mark.png')}
+              style={styles.headerBrandMark}
+              resizeMode="contain"
+              accessibilityLabel="MotoFix"
+            />
+          }
         />
       }
       scrollProps={{
@@ -135,23 +147,48 @@ export function CustomerBookingScreen() {
     >
       <View style={styles.container}>
         {!isTerminal ? (
-          <View style={styles.stepsRow}>
+          <View
+            style={[
+              styles.flowStepBar,
+              {
+                backgroundColor: theme.colors.white,
+                borderColor: theme.colors.border,
+                borderRadius: theme.radii.default,
+              },
+            ]}
+          >
             {FLOW_STEPS.map((label, idx) => {
               const active = idx <= stepIndex;
+              const isCurrent = idx === stepIndex;
               return (
                 <View key={label} style={styles.stepItem}>
                   <View
                     style={[
-                      styles.stepBar,
+                      styles.stepNode,
                       {
-                        backgroundColor: active ? theme.colors.primary : theme.colors.border,
+                        backgroundColor: active ? theme.colors.primary : theme.colors.gray,
+                        borderColor: active ? theme.colors.primary : theme.colors.border,
                       },
                     ]}
-                  />
+                  >
+                    <AppText
+                      variant="caption"
+                      weight={theme.fontWeights.extrabold}
+                      style={{
+                        color: active ? theme.colors.white : theme.colors.subtext,
+                        fontSize: 11,
+                      }}
+                    >
+                      {idx + 1}
+                    </AppText>
+                  </View>
                   <AppText
                     variant="caption"
-                    tone={idx === stepIndex ? 'primary' : 'subtext'}
-                    weight={idx === stepIndex ? theme.fontWeights.semibold : theme.fontWeights.regular}
+                    weight={isCurrent ? theme.fontWeights.extrabold : theme.fontWeights.semibold}
+                    style={{
+                      color: isCurrent ? theme.colors.primaryDark : theme.colors.subtext,
+                      fontSize: 11,
+                    }}
                     numberOfLines={1}
                   >
                     {label}
@@ -315,23 +352,33 @@ export function CustomerBookingScreen() {
 }
 
 const styles = StyleSheet.create({
+  headerBrandMark: {
+    width: 32,
+    height: 32,
+  },
   container: {
     gap: 14,
     paddingBottom: 24,
   },
-  stepsRow: {
+  flowStepBar: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderWidth: 1,
   },
   stepItem: {
     flex: 1,
     gap: 4,
     alignItems: 'center',
   },
-  stepBar: {
-    width: '100%',
-    height: 4,
-    borderRadius: 2,
+  stepNode: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   card: {
     gap: 10,

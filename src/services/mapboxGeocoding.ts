@@ -71,11 +71,44 @@ function parseFeatures(data: RawGeocodeResponse): GeocodingResult[] {
   return results;
 }
 
-async function fetchGeocode(url: string, signal?: AbortSignal): Promise<GeocodingResult[]> {
+const DEFAULT_FORWARD_TIMEOUT_MS = 8_000;
+const DEFAULT_REVERSE_TIMEOUT_MS = 6_000;
+
+async function fetchGeocode(
+  url: string,
+  signal?: AbortSignal,
+  timeoutMs = DEFAULT_FORWARD_TIMEOUT_MS,
+): Promise<GeocodingResult[]> {
+  const timeoutController = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    timeoutController.abort();
+  }, timeoutMs);
+
+  const onCallerAbort = () => {
+    timeoutController.abort();
+  };
+  if (signal) {
+    if (signal.aborted) {
+      clearTimeout(timer);
+      const abortErr = new Error('Aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+    signal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+
   let response: Response;
   try {
-    response = await fetch(url, { signal });
+    response = await fetch(url, { signal: timeoutController.signal });
   } catch (err) {
+    if (timedOut && !signal?.aborted) {
+      throw new MapboxGeocodingError(
+        'Quá thời gian tra cứu địa chỉ. Bạn vẫn có thể dùng tọa độ đã chọn hoặc thử lại.',
+        'NETWORK',
+      );
+    }
     if (err instanceof Error && err.name === 'AbortError') {
       throw err;
     }
@@ -83,6 +116,9 @@ async function fetchGeocode(url: string, signal?: AbortSignal): Promise<Geocodin
       'Không thể kết nối dịch vụ tìm kiếm địa chỉ Mapbox. Vui lòng kiểm tra mạng.',
       'NETWORK',
     );
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onCallerAbort);
   }
 
   if (!response.ok) {
@@ -113,6 +149,7 @@ export interface ForwardGeocodeOptions {
   proximity?: { latitude: number; longitude: number } | null;
   limit?: number;
   permanent?: boolean;
+  timeoutMs?: number;
 }
 
 export async function forwardGeocode(
@@ -151,13 +188,14 @@ export async function forwardGeocode(
   return fetchGeocode(
     `https://api.mapbox.com/search/geocode/v6/forward?${params.toString()}`,
     options.signal,
+    options.timeoutMs ?? DEFAULT_FORWARD_TIMEOUT_MS,
   );
 }
 
 export async function reverseGeocode(
   latitude: number,
   longitude: number,
-  options: { signal?: AbortSignal; permanent?: boolean } = {},
+  options: { signal?: AbortSignal; permanent?: boolean; timeoutMs?: number } = {},
 ): Promise<GeocodingResult | null> {
   if (!isValidCoordinate(latitude, longitude)) {
     throw new MapboxGeocodingError('Tọa độ vị trí không hợp lệ.', 'INVALID_COORDINATES');
@@ -184,6 +222,7 @@ export async function reverseGeocode(
   const results = await fetchGeocode(
     `https://api.mapbox.com/search/geocode/v6/reverse?${params.toString()}`,
     options.signal,
+    options.timeoutMs ?? DEFAULT_REVERSE_TIMEOUT_MS,
   );
   return results[0] ?? null;
 }

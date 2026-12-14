@@ -370,9 +370,38 @@ export function RescueDetailsScreen() {
 
   return (
     <Screen
-      header={<Header title="Chi tiết sự cố" subtitle="Bước 2 / 2" showBack />}
+      header={
+        <Header
+          title="Thông tin xe và sự cố"
+          subtitle="MotoFix · Khách hàng"
+          showBack
+          rightSlot={
+            <Image
+              source={require('../../../../assets/images/logo-mark.png')}
+              style={styles.headerBrandMark}
+              resizeMode="contain"
+              accessibilityLabel="MotoFix"
+            />
+          }
+        />
+      }
     >
       <View style={styles.container}>
+        <View style={styles.intro}>
+          <AppText
+            variant="caption"
+            weight={theme.fontWeights.extrabold}
+            style={[styles.eyebrow, { color: theme.colors.primaryDark }]}
+          >
+            BƯỚC 2 / 2
+          </AppText>
+          <AppText variant="h2" weight={theme.fontWeights.extrabold}>
+            Thông tin xe và sự cố
+          </AppText>
+          <AppText variant="body" tone="subtext">
+            Mô tả ngắn gọn để thợ chuẩn bị dụng cụ phù hợp.
+          </AppText>
+        </View>
         {/* Confirmed Location Chip */}
         <Card padding="md" style={styles.locationCard}>
           <View style={styles.locationRow}>
@@ -727,6 +756,18 @@ export function RescueDetailsScreen() {
 }
 
 const styles = StyleSheet.create({
+  headerBrandMark: {
+    width: 32,
+    height: 32,
+  },
+  intro: {
+    gap: 4,
+    paddingVertical: 2,
+  },
+  eyebrow: {
+    letterSpacing: 1,
+    fontSize: 11.5,
+  },
   container: {
     gap: 16,
     paddingBottom: 24,

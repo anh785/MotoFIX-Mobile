@@ -86,26 +86,34 @@ export function MotoFixMap({
 }: MotoFixMapProps) {
   const { theme } = useAppTheme();
   const cameraRef = useRef<Mapbox.Camera>(null);
+  const annotationRef = useRef<Mapbox.PointAnnotation>(null);
   const [mapError, setMapError] = useState(false);
+  const [mapLoaded, setMapLoaded] = useState(false);
 
-  const centerCoord: [number, number] = marker
-    ? [marker.longitude, marker.latitude]
-    : DEFAULT_CENTER;
-  const zoomLevel = marker ? getZoomForRadius(radiusKm) : 13;
+  const markerLat = marker?.latitude ?? null;
+  const markerLng = marker?.longitude ?? null;
+
+  const centerCoord: [number, number] =
+    markerLat != null && markerLng != null ? [markerLng, markerLat] : DEFAULT_CENTER;
+  const zoomLevel = markerLat != null && markerLng != null ? getZoomForRadius(radiusKm) : 13;
 
   useEffect(() => {
-    if (!marker) return;
-    cameraRef.current?.setCamera({
-      centerCoordinate: [marker.longitude, marker.latitude],
-      zoomLevel: getZoomForRadius(radiusKm),
-      animationDuration: 550,
-    });
-  }, [marker, radiusKm]);
+    if (!mapLoaded || markerLat == null || markerLng == null) return;
+    try {
+      cameraRef.current?.setCamera({
+        centerCoordinate: [markerLng, markerLat],
+        zoomLevel: getZoomForRadius(radiusKm),
+        animationDuration: 550,
+      });
+    } catch {
+      // Ignore camera transition if map unmounted mid-animation
+    }
+  }, [mapLoaded, markerLat, markerLng, radiusKm]);
 
   const radiusGeoJson = useMemo(() => {
-    if (!marker || !radiusKm || radiusKm <= 0) return null;
-    return createCirclePolygon(marker, radiusKm);
-  }, [marker, radiusKm]);
+    if (markerLat == null || markerLng == null || !radiusKm || radiusKm <= 0) return null;
+    return createCirclePolygon({ latitude: markerLat, longitude: markerLng }, radiusKm);
+  }, [markerLat, markerLng, radiusKm]);
 
   if (!env.mapboxPublicToken) {
     return (
@@ -132,7 +140,10 @@ export function MotoFixMap({
         logoEnabled={false}
         attributionPosition={{ bottom: 8, left: 8 }}
         onDidFailLoadingMap={() => setMapError(true)}
-        onDidFinishLoadingMap={() => setMapError(false)}
+        onDidFinishLoadingMap={() => {
+          setMapError(false);
+          setMapLoaded(true);
+        }}
         onPress={(feature) => {
           if (!interactiveMarker || !onSelectCoordinate) return;
           const geom = feature.geometry;
@@ -173,10 +184,11 @@ export function MotoFixMap({
           </Mapbox.ShapeSource>
         ) : null}
 
-        {marker ? (
+        {markerLat != null && markerLng != null ? (
           <Mapbox.PointAnnotation
+            ref={annotationRef}
             id="rescue-pin"
-            coordinate={[marker.longitude, marker.latitude]}
+            coordinate={[markerLng, markerLat]}
             draggable={interactiveMarker}
             onDragEnd={(feature) => {
               if (!interactiveMarker || !onSelectCoordinate) return;
@@ -190,6 +202,9 @@ export function MotoFixMap({
             }}
           >
             <View
+              onLayout={() => {
+                annotationRef.current?.refresh();
+              }}
               style={[
                 styles.pinWrap,
                 {

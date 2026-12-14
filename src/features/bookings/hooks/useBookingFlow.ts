@@ -77,13 +77,14 @@ export function useCustomerBookingHistory(
   status: BookingHistoryFilter,
   page: number,
   size = 10,
+  enabled = true,
 ) {
   const { userId, activeRole, isAuthenticated } = useAuthScope();
 
   return useQuery({
     queryKey: queryKeys.bookings.customerHistory(userId, activeRole, status, page, size),
     queryFn: () => getCustomerBookingsApi(status, page, size),
-    enabled: isAuthenticated && activeRole === 'CUSTOMER',
+    enabled: enabled && isAuthenticated && activeRole === 'CUSTOMER',
     placeholderData: keepPreviousData,
     staleTime: 15_000,
   });

@@ -13,72 +13,71 @@ import {
   StatusBadge,
   useToast,
 } from '@/components/ui';
+import { useCurrentUserProfile } from '@/features/auth/hooks/useCurrentUserProfile';
 import { useActiveBooking, useActiveBookingSync } from '@/features/bookings/hooks/useActiveBooking';
 import { useRescueDraftStore } from '@/features/bookings/stores/rescueDraftStore';
 import { useAuthStore } from '@/stores/authStore';
 import { useAppTheme } from '@/theme';
 import { BOOKING_STATUS_META } from '@/types/booking';
-import { formatShortBookingCode } from '@/utils/formatters';
 
 type FeatherIconName = ComponentProps<typeof Feather>['name'];
 
 interface CommonIssueItem {
   id: string;
-  label: string;
-  description: string;
+  title: string;
+  presetText: string;
   icon: FeatherIconName;
 }
 
 const COMMON_ISSUES: CommonIssueItem[] = [
   {
     id: 'flat-tire',
-    label: 'Thủng lốp / xì hơi',
-    description: 'Xe bị thủng lốp hoặc xì hơi giữa đường, cần vá hoặc thay ruột/lốp.',
+    title: 'Xẹp lốp',
+    presetText: 'Xe bị xẹp lốp / thủng lốp, cần vá hoặc thay ruột tại chỗ.',
     icon: 'disc',
   },
   {
-    id: 'engine-dead',
-    label: 'Chết máy giữa đường',
-    description: 'Xe đang chạy thì chết máy đột ngột, đề không nổ.',
-    icon: 'alert-triangle',
+    id: 'wont-start',
+    title: 'Đề không nổ',
+    presetText: 'Xe đề không nổ, nghi hết ắc quy hoặc lỗi hệ thống đề.',
+    icon: 'battery-charging',
   },
   {
-    id: 'dead-battery',
-    label: 'Hết bình ắc quy',
-    description: 'Xe hết bình ắc quy, không đề được, cần kích bình hoặc thay bình.',
-    icon: 'battery',
+    id: 'engine-stall',
+    title: 'Chết máy',
+    presetText: 'Xe bị chết máy giữa đường, không khởi động lại được.',
+    icon: 'power',
   },
   {
-    id: 'broken-cable',
-    label: 'Đứt dây ga / đứt xích',
-    description: 'Xe bị đứt dây ga, dây côn hoặc đứt/tuột xích giữa đường.',
-    icon: 'tool',
+    id: 'brake-issue',
+    title: 'Phanh có vấn đề',
+    presetText: 'Phanh xe gặp sự cố (kẹt phanh / mất phanh), không thể chạy tiếp.',
+    icon: 'alert-circle',
   },
 ];
 
-const HOW_IT_WORKS = [
+const PROCESS_STEPS: { title: string; desc: string; icon: FeatherIconName }[] = [
   {
-    step: '1',
-    title: 'Xác định vị trí',
-    description: 'Dùng GPS hoặc ghim trực tiếp vị trí xe gặp sự cố trên bản đồ.',
+    title: '01. Gửi yêu cầu',
+    desc: 'Cung cấp vị trí và mô tả sự cố của xe.',
+    icon: 'map-pin',
   },
   {
-    step: '2',
-    title: 'Mô tả sự cố',
-    description: 'Chọn xe đã lưu, mô tả tình trạng và đính kèm ảnh hoặc video.',
+    title: '02. Chọn thợ sửa xe',
+    desc: 'Lựa chọn thợ phù hợp với nhu cầu của bạn.',
+    icon: 'users',
   },
   {
-    step: '3',
-    title: 'Chọn thợ phù hợp',
-    description: 'So sánh khoảng cách, thời gian đến và báo giá dự kiến từ các thợ gần bạn.',
+    title: '03. Sửa chữa và thanh toán',
+    desc: 'Xác nhận báo giá, sửa chữa và hoàn tất đơn.',
+    icon: 'tool',
   },
 ];
 
 function extractShortName(fullName?: string | null): string {
   const trimmed = fullName?.trim();
   if (!trimmed) return 'bạn';
-  const parts = trimmed.split(/\s+/);
-  return parts[parts.length - 1] || trimmed;
+  return trimmed.split(/\s+/).slice(-2).join(' ');
 }
 
 /**
@@ -89,7 +88,8 @@ export function CustomerHomeScreen() {
   const { theme } = useAppTheme();
   const { showToast } = useToast();
   const router = useRouter();
-  const user = useAuthStore((s) => s.user);
+  const sessionUser = useAuthStore((s) => s.user);
+  const { data: profile } = useCurrentUserProfile();
   const setProblemDescription = useRescueDraftStore((s) => s.setProblemDescription);
 
   const {
@@ -102,17 +102,27 @@ export function CustomerHomeScreen() {
   } = useActiveBooking(true);
   useActiveBookingSync();
 
-  const shortName = extractShortName(user?.fullName);
+  const fullName = profile?.fullName || sessionUser?.fullName || 'bạn';
+  const shortName = extractShortName(fullName);
+  const hasActiveBooking = Boolean(activeBooking);
+  const statusMeta = activeBooking ? BOOKING_STATUS_META[activeBooking.status] : null;
 
-  const handleStartRescue = (presetDescription?: string) => {
+  const handlePrimaryRescueClick = () => {
+    if (activeBooking) {
+      router.push(`/customer/bookings/${activeBooking.id}`);
+      return;
+    }
+    setProblemDescription('');
+    router.push('/customer/rescue');
+  };
+
+  const handleIssueClick = (issue: CommonIssueItem) => {
     if (activeBooking) {
       showToast('Bạn đang có một yêu cầu cứu hộ chưa hoàn tất.', 'info');
       router.push(`/customer/bookings/${activeBooking.id}`);
       return;
     }
-    if (presetDescription) {
-      setProblemDescription(presetDescription);
-    }
+    setProblemDescription(issue.presetText);
     router.push('/customer/rescue');
   };
 
@@ -134,107 +144,127 @@ export function CustomerHomeScreen() {
       }}
     >
       <View style={styles.container}>
-        {/* Hero Greeting Card */}
-        <Card padding="md" style={styles.heroCard}>
-          <View style={styles.heroTopRow}>
-            <View style={styles.heroTextCol}>
-              <AppText variant="h1">Chào {shortName}.</AppText>
+        {/* Hero Greeting Card (matches FE .greeting) */}
+        <Card padding="sm" style={styles.greetingCard}>
+          <View style={styles.greetingRow}>
+            <View style={styles.greetingCopy}>
+              <AppText variant="h1" weight={theme.fontWeights.extrabold}>
+                Chào {shortName}
+                <AppText
+                  variant="h1"
+                  weight={theme.fontWeights.extrabold}
+                  tone="primary"
+                >
+                  .
+                </AppText>
+              </AppText>
               <AppText variant="body" tone="subtext">
-                Gặp sự cố giữa đường? Thợ gần bạn sẵn sàng hỗ trợ nhanh chóng.
+                Xe gặp vấn đề? MotoFix luôn sẵn sàng hỗ trợ bạn.
               </AppText>
             </View>
             <Image
               source={require('../../../../assets/images/rescue-rider.webp')}
-              style={styles.heroImage}
+              style={styles.heroImg}
               resizeMode="contain"
               accessibilityLabel="Minh họa cứu hộ xe máy MotoFix"
             />
           </View>
+        </Card>
 
-          {isLoading ? (
-            <LoadingIndicator message="Đang kiểm tra yêu cầu cứu hộ hiện tại..." />
-          ) : isError ? (
+        {/* Active Booking Banner OR Primary Rescue CTA */}
+        {isLoading ? (
+          <Card padding="sm">
+            <LoadingIndicator message="Đang kiểm tra đơn cứu hộ hiện tại..." />
+          </Card>
+        ) : isError ? (
+          <Card padding="sm">
             <ErrorState
-              title="Không thể kiểm tra trạng thái đơn"
+              title="Không thể kiểm tra đơn cứu hộ hiện tại"
               description={normalizeApiError(error).message}
               onRetry={() => {
                 void refetch();
               }}
             />
-          ) : activeBooking ? (
-            <View
-              style={[
-                styles.activeBanner,
-                {
-                  backgroundColor: theme.colors.primaryLight,
-                  borderColor: theme.colors.primary,
-                  borderRadius: theme.radii.md,
-                },
-              ]}
-            >
-              <View style={styles.activeBannerHead}>
-                <StatusBadge
-                  label={BOOKING_STATUS_META[activeBooking.status]?.label ?? activeBooking.status}
-                  tone={BOOKING_STATUS_META[activeBooking.status]?.tone ?? 'info'}
-                  dot
-                />
-                <AppText variant="caption" tone="subtext" weight={theme.fontWeights.semibold}>
-                  {formatShortBookingCode(activeBooking.id)}
-                </AppText>
-              </View>
-
-              <AppText variant="bodyMedium" weight={theme.fontWeights.semibold} numberOfLines={2}>
-                {activeBooking.problemDescription}
+          </Card>
+        ) : activeBooking && statusMeta ? (
+          <View
+            style={[
+              styles.activeCard,
+              {
+                backgroundColor: theme.colors.primaryLight,
+                borderColor: theme.colors.primaryBorder,
+                borderRadius: theme.radii.default,
+              },
+            ]}
+          >
+            <View style={styles.activeTop}>
+              <AppText
+                variant="caption"
+                weight={theme.fontWeights.extrabold}
+                style={[styles.activeLabel, { color: theme.colors.primaryDark }]}
+              >
+                ĐƠN CỨU HỘ ĐANG HOẠT ĐỘNG
               </AppText>
-
-              {activeBooking.address ? (
-                <View style={styles.metaRow}>
-                  <Feather name="map-pin" size={14} color={theme.colors.subtext} />
-                  <AppText variant="caption" tone="subtext" numberOfLines={1} style={styles.flex1}>
-                    {activeBooking.address}
-                  </AppText>
-                </View>
-              ) : null}
-
-              <Button
-                title="Xem yêu cầu đang xử lý"
-                onPress={() => router.push(`/customer/bookings/${activeBooking.id}`)}
-                fullWidth
-              />
+              <StatusBadge label={statusMeta.label} tone={statusMeta.tone} dot />
             </View>
-          ) : (
-            <Button
-              title="Yêu cầu cứu hộ"
-              onPress={() => handleStartRescue()}
-              fullWidth
-              size="lg"
-            />
-          )}
-        </Card>
 
-        {/* Common Issues Presets */}
-        <View style={styles.section}>
+            <AppText variant="bodyMedium" weight={theme.fontWeights.bold}>
+              {activeBooking.vehicleBrand || activeBooking.vehicleModel
+                ? `${activeBooking.vehicleBrand ?? ''} ${activeBooking.vehicleModel ?? ''}`.trim()
+                : 'Yêu cầu cứu hộ xe máy'}
+              {activeBooking.vehicleLicensePlate ? ` · ${activeBooking.vehicleLicensePlate}` : ''}
+            </AppText>
+
+            <AppText variant="caption" tone="subtext" numberOfLines={2}>
+              {activeBooking.problemDescription}
+              {activeBooking.address ? ` · ${activeBooking.address}` : ''}
+            </AppText>
+
+            <Button
+              title="Theo dõi đơn cứu hộ"
+              leftIcon={<Feather name="tool" size={16} color={theme.colors.white} />}
+              onPress={() => router.push(`/customer/bookings/${activeBooking.id}`)}
+              fullWidth
+            />
+          </View>
+        ) : (
+          <Button
+            title="Yêu cầu cứu hộ"
+            size="lg"
+            fullWidth
+            leftIcon={<Feather name="tool" size={18} color={theme.colors.white} />}
+            rightIcon={<Feather name="arrow-right" size={18} color={theme.colors.white} />}
+            onPress={handlePrimaryRescueClick}
+          />
+        )}
+
+        {/* Common Issues Presets (matches FE .sectionCard + .issueGrid) */}
+        <Card padding="sm" style={styles.sectionCard}>
           <View style={styles.sectionHead}>
-            <AppText variant="h3">Sự cố thường gặp</AppText>
-            <AppText variant="caption" tone="subtext">
-              Chọn nhanh để điền sẵn mô tả khi gửi yêu cầu cứu hộ
+            <AppText variant="h3" weight={theme.fontWeights.extrabold}>
+              Xe bạn gặp sự cố gì?
+            </AppText>
+            <AppText variant="body" tone="subtext">
+              {hasActiveBooking
+                ? 'Bạn đang có đơn cứu hộ hoạt động. Nhấn vào từng mục để theo dõi đơn hiện tại.'
+                : 'Chọn nhóm sự cố thường gặp để xem mô tả gợi ý khi yêu cầu cứu hộ.'}
             </AppText>
           </View>
 
-          <View style={styles.issuesGrid}>
+          <View style={styles.issueGrid}>
             {COMMON_ISSUES.map((issue) => (
               <Pressable
                 key={issue.id}
-                onPress={() => handleStartRescue(issue.description)}
+                onPress={() => handleIssueClick(issue)}
+                disabled={isError}
                 accessibilityRole="button"
-                accessibilityLabel={issue.label}
+                accessibilityLabel={issue.title}
                 style={({ pressed }) => [
-                  styles.issueCard,
+                  styles.issueBtn,
                   {
-                    backgroundColor: theme.colors.surface,
-                    borderColor: theme.colors.border,
-                    borderRadius: theme.radii.md,
-                    opacity: pressed ? 0.85 : 1,
+                    backgroundColor: pressed ? theme.colors.primaryLight : theme.colors.white,
+                    borderColor: pressed ? theme.colors.primary : theme.colors.border,
+                    borderRadius: theme.radii.default,
                   },
                 ]}
               >
@@ -247,103 +277,95 @@ export function CustomerHomeScreen() {
                     },
                   ]}
                 >
-                  <Feather name={issue.icon} size={18} color={theme.colors.primary} />
+                  <Feather name={issue.icon} size={19} color={theme.colors.primary} />
                 </View>
-                <AppText variant="bodyMedium" weight={theme.fontWeights.semibold} numberOfLines={2}>
-                  {issue.label}
+                <AppText variant="bodyMedium" weight={theme.fontWeights.extrabold} numberOfLines={2}>
+                  {issue.title}
                 </AppText>
               </Pressable>
             ))}
           </View>
-        </View>
+        </Card>
 
-        {/* How It Works */}
-        <Card padding="md" style={styles.howCard}>
-          <View style={styles.howHead}>
-            <View style={styles.flex1}>
-              <AppText variant="h3">Cứu hộ cùng MotoFix</AppText>
-              <AppText variant="caption" tone="subtext">
-                3 bước đơn giản để gọi thợ đến tận nơi
+        {/* How It Works (matches FE .processBox) */}
+        <Card padding="sm" style={styles.processCard}>
+          <View style={styles.sectionHead}>
+            <AppText variant="h3" weight={theme.fontWeights.extrabold}>
+              Cứu hộ cùng Moto
+              <AppText variant="h3" weight={theme.fontWeights.extrabold} tone="primary">
+                Fix
               </AppText>
-            </View>
-            <Image
-              source={require('../../../../assets/images/rescue-repair.webp')}
-              style={styles.howImage}
-              resizeMode="contain"
-              accessibilityLabel="Minh họa thợ sửa xe MotoFix"
-            />
+            </AppText>
+            <AppText variant="body" tone="subtext">
+              Chỉ với 3 bước đơn giản, bạn có thể kết nối với thợ sửa xe gần nhất.
+            </AppText>
           </View>
 
           <View style={styles.stepsList}>
-            {HOW_IT_WORKS.map((item) => (
-              <View key={item.step} style={styles.stepRow}>
+            {PROCESS_STEPS.map((step) => (
+              <View key={step.title} style={styles.stepRow}>
                 <View
                   style={[
-                    styles.stepBadge,
+                    styles.processIconBox,
                     {
                       backgroundColor: theme.colors.primaryLight,
+                      borderRadius: theme.radii.default,
                     },
                   ]}
                 >
-                  <AppText
-                    variant="caption"
-                    tone="primary"
-                    weight={theme.fontWeights.bold}
-                  >
-                    {item.step}
-                  </AppText>
+                  <Feather name={step.icon} size={20} color={theme.colors.primary} />
                 </View>
                 <View style={styles.flex1}>
-                  <AppText variant="bodyMedium" weight={theme.fontWeights.semibold}>
-                    {item.title}
+                  <AppText variant="bodyMedium" weight={theme.fontWeights.extrabold}>
+                    {step.title}
                   </AppText>
                   <AppText variant="caption" tone="subtext">
-                    {item.description}
+                    {step.desc}
                   </AppText>
                 </View>
               </View>
             ))}
           </View>
+
+          <Image
+            source={require('../../../../assets/images/rescue-repair.webp')}
+            style={styles.processImg}
+            resizeMode="contain"
+            accessibilityLabel="Minh họa thợ sửa xe MotoFix"
+          />
         </Card>
 
-        {/* Support Card */}
-        <Pressable
-          onPress={() =>
-            router.push({ pathname: '/customer/info/[topic]', params: { topic: 'contact' } })
-          }
-          accessibilityRole="button"
-          accessibilityLabel="Liên hệ hỗ trợ MotoFix"
-          style={({ pressed }) => [
-            styles.supportCard,
+        {/* Support Box (matches FE .supportBox) */}
+        <View
+          style={[
+            styles.supportBox,
             {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-              borderRadius: theme.radii.md,
-              opacity: pressed ? 0.9 : 1,
+              backgroundColor: theme.colors.primaryLight,
+              borderColor: theme.colors.primaryBorder,
+              borderRadius: theme.radii.default,
             },
           ]}
         >
-          <View
-            style={[
-              styles.supportIconBox,
-              {
-                backgroundColor: theme.colors.primaryLight,
-                borderRadius: theme.radii.default,
-              },
-            ]}
-          >
-            <Feather name="phone-call" size={18} color={theme.colors.primary} />
+          <View style={styles.supportLeft}>
+            <Feather name="headphones" size={30} color={theme.colors.primary} />
+            <View style={styles.flex1}>
+              <AppText variant="bodyMedium" weight={theme.fontWeights.extrabold}>
+                Bạn cần thêm sự trợ giúp?
+              </AppText>
+              <AppText variant="caption" tone="subtext">
+                Đội ngũ MotoFix luôn sẵn sàng lắng nghe và hỗ trợ bạn.
+              </AppText>
+            </View>
           </View>
-          <View style={styles.flex1}>
-            <AppText variant="bodyMedium" weight={theme.fontWeights.semibold}>
-              Cần hỗ trợ thêm?
-            </AppText>
-            <AppText variant="caption" tone="subtext">
-              Xem hotline 24/7, email và hướng dẫn liên hệ MotoFix.
-            </AppText>
-          </View>
-          <Feather name="chevron-right" size={18} color={theme.colors.subtext} />
-        </Pressable>
+          <Button
+            title="Liên hệ hỗ trợ"
+            variant="secondary"
+            fullWidth
+            onPress={() =>
+              router.push({ pathname: '/customer/info/[topic]', params: { topic: 'contact' } })
+            }
+          />
+        </View>
       </View>
     </Screen>
   );
@@ -351,78 +373,65 @@ export function CustomerHomeScreen() {
 
 const styles = StyleSheet.create({
   container: {
-    gap: 18,
+    gap: 16,
     paddingBottom: 16,
   },
-  heroCard: {
-    gap: 14,
-  },
-  heroTopRow: {
+  greetingCard: {},
+  greetingRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    justifyContent: 'space-between',
+    gap: 10,
   },
-  heroTextCol: {
+  greetingCopy: {
     flex: 1,
     gap: 6,
   },
-  heroImage: {
-    width: 96,
-    height: 96,
+  heroImg: {
+    width: 112,
+    height: 82,
   },
-  activeBanner: {
+  activeCard: {
     borderWidth: 1,
-    padding: 12,
+    padding: 16,
     gap: 8,
   },
-  activeBannerHead: {
+  activeTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+    flexWrap: 'wrap',
   },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+  activeLabel: {
+    fontSize: 11.5,
+    letterSpacing: 0.7,
   },
-  flex1: {
-    flex: 1,
-  },
-  section: {
-    gap: 10,
+  sectionCard: {
+    gap: 14,
   },
   sectionHead: {
-    gap: 2,
+    gap: 4,
   },
-  issuesGrid: {
+  issueGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 10,
   },
-  issueCard: {
+  issueBtn: {
     width: '48.4%',
     borderWidth: 1,
-    padding: 12,
-    gap: 10,
+    padding: 14,
+    gap: 9,
   },
   issueIconBox: {
-    width: 36,
-    height: 36,
+    width: 38,
+    height: 38,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  howCard: {
+  processCard: {
     gap: 14,
-  },
-  howHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  howImage: {
-    width: 72,
-    height: 72,
   },
   stepsList: {
     gap: 12,
@@ -430,27 +439,30 @@ const styles = StyleSheet.create({
   stepRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 10,
-  },
-  stepBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
-  },
-  supportCard: {
-    borderWidth: 1,
-    padding: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 12,
   },
-  supportIconBox: {
-    width: 40,
-    height: 40,
+  processIconBox: {
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  processImg: {
+    width: '68%',
+    height: 150,
+    alignSelf: 'center',
+  },
+  supportBox: {
+    borderWidth: 1,
+    padding: 16,
+    gap: 14,
+  },
+  supportLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  flex1: {
+    flex: 1,
   },
 });

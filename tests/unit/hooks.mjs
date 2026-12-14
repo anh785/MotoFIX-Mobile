@@ -1,0 +1,22 @@
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const SRC_ROOT = path.resolve(process.cwd(), 'src');
+
+export async function resolve(specifier, context, nextResolve) {
+  if (specifier === 'expo-location') {
+    return {
+      shortCircuit: true,
+      url: 'data:text/javascript,export const Accuracy={High:4,Balanced:3};export default {Accuracy};',
+    };
+  }
+  if (specifier.startsWith('@/')) {
+    const target = path.join(SRC_ROOT, specifier.slice(2));
+    const withExt = target.endsWith('.ts') || target.endsWith('.tsx') ? target : `${target}.ts`;
+    return {
+      shortCircuit: true,
+      url: pathToFileURL(withExt).href,
+    };
+  }
+  return nextResolve(specifier, context);
+}

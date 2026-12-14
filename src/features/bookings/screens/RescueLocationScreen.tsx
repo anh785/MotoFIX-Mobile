@@ -1,9 +1,9 @@
 import { Feather } from '@expo/vector-icons';
-import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Keyboard,
   Linking,
   Pressable,
@@ -11,23 +11,21 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { normalizeApiError } from '@/api/errorHandler';
 import { Header, Screen } from '@/components/layout';
 import { MotoFixMap, type MapCoordinate } from '@/components/map/MotoFixMap';
-import { AppText, Button, Card, LoadingScreen, useToast } from '@/components/ui';
+import { AppText, Button, Card, ErrorState, LoadingScreen } from '@/components/ui';
 import { useActiveBooking } from '@/features/bookings/hooks/useActiveBooking';
 import { useRescueDraftStore } from '@/features/bookings/stores/rescueDraftStore';
+import { getCurrentDeviceLocation } from '@/services/deviceLocation';
 import {
   forwardGeocode,
+  isValidCoordinate,
+  MapboxGeocodingError,
   reverseGeocode,
   type GeocodingResult,
 } from '@/services/mapboxGeocoding';
 import { useAppTheme } from '@/theme';
-
-// Default center: Ho Chi Minh City (matches FE RescueLocationPage fallback)
-const DEFAULT_CENTER: MapCoordinate = {
-  latitude: 10.776889,
-  longitude: 106.700806,
-};
 
 function formatCoordFallback(coord: MapCoordinate): string {
   return `${coord.latitude.toFixed(5)}, ${coord.longitude.toFixed(5)}`;
@@ -35,414 +33,623 @@ function formatCoordFallback(coord: MapCoordinate): string {
 
 /**
  * Step 1 of Rescue Request Flow (/customer/rescue).
- * Mirrors MotoFIX-Frontend RescueLocationPage.tsx using native @rnmapbox/maps & expo-location.
+ * Mirrors MotoFIX-Frontend RescueLocationPage.tsx responsive mobile layout & behavior:
+ * - Intro (BƯỚC 1 / 2 · Xe đang ở đâu?)
+ * - Card 1: Search input + full-width "Vị trí hiện tại" GPS button + 2-line suggestions + error alert
+ * - Fixed-height bordered Mapbox MapFrame (prevents layout resize crash when dropdown opens/closes)
+ * - Card 2: Green confirmedBox ("Đã xác nhận vị trí cứu hộ") + "Tiếp tục" button
  */
 export function RescueLocationScreen() {
   const { theme } = useAppTheme();
-  const { showToast } = useToast();
   const router = useRouter();
 
-  const confirmedLocation = useRescueDraftStore((s) => s.confirmedLocation);
-  const setConfirmedLocation = useRescueDraftStore((s) => s.setConfirmedLocation);
+  const savedConfirmed = useRescueDraftStore((s) => s.confirmedLocation);
+  const saveConfirmedLocation = useRescueDraftStore((s) => s.setConfirmedLocation);
 
-  const { data: activeBooking, isLoading: checkingActive } = useActiveBooking(true);
+  const {
+    data: activeBooking,
+    isLoading: checkingActive,
+    isError: activeError,
+    error: activeErrorObj,
+    refetch: refetchActive,
+  } = useActiveBooking(true);
 
-  const [pin, setPin] = useState<MapCoordinate>(
-    confirmedLocation
-      ? { latitude: confirmedLocation.latitude, longitude: confirmedLocation.longitude }
-      : DEFAULT_CENTER,
+  const [query, setQuery] = useState(savedConfirmed?.address ?? '');
+  const [markerCoord, setMarkerCoord] = useState<MapCoordinate | null>(
+    savedConfirmed
+      ? { latitude: savedConfirmed.latitude, longitude: savedConfirmed.longitude }
+      : null,
   );
-  const [address, setAddress] = useState<string>(confirmedLocation?.address ?? '');
-  const [accuracyM, setAccuracyM] = useState<number | null>(
-    confirmedLocation?.accuracyM ?? null,
-  );
-  const [resolvingAddress, setResolvingAddress] = useState(false);
+  const [confirmed, setConfirmed] = useState<{
+    latitude: number;
+    longitude: number;
+    address: string;
+    accuracyM?: number | null;
+  } | null>(savedConfirmed);
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [suggestions, setSuggestions] = useState<GeocodingResult[]>([]);
   const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
+  const [resolvingAddress, setResolvingAddress] = useState(false);
+  const [gpsLoading, setGpsLoading] = useState(false);
 
-  const [locating, setLocating] = useState(false);
-  const [gpsWarning, setGpsWarning] = useState<string | null>(null);
+  const [results, setResults] = useState<GeocodingResult[]>([]);
+  const [emptySearch, setEmptySearch] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [accuracyWarning, setAccuracyWarning] = useState<string | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
+  const [failedCoordForRetry, setFailedCoordForRetry] = useState<MapCoordinate | null>(null);
 
-  const reverseReqIdRef = useRef(0);
-  const hasAutoLocatedRef = useRef(false);
+  const requestSeqRef = useRef(0);
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Redirect if customer already has an active booking
-  useEffect(() => {
-    if (activeBooking) {
-      showToast('Bạn đang có một yêu cầu cứu hộ chưa hoàn tất.', 'info');
-      router.replace(`/customer/bookings/${activeBooking.id}`);
-    }
-  }, [activeBooking, router, showToast]);
-
-  const resolveAddressForCoord = useCallback(async (coord: MapCoordinate) => {
-    const reqId = ++reverseReqIdRef.current;
-    setResolvingAddress(true);
-    try {
-      const result = await reverseGeocode(coord.longitude, coord.latitude);
-      if (reverseReqIdRef.current !== reqId) return;
-      setAddress(result?.placeName || formatCoordFallback(coord));
-    } catch {
-      if (reverseReqIdRef.current !== reqId) return;
-      setAddress(formatCoordFallback(coord));
-    } finally {
-      if (reverseReqIdRef.current === reqId) {
-        setResolvingAddress(false);
-      }
-    }
+  const beginRequest = useCallback(() => {
+    activeAbortRef.current?.abort();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+    requestSeqRef.current += 1;
+    return { seq: requestSeqRef.current, signal: controller.signal };
   }, []);
 
-  const locateCurrentPosition = useCallback(
-    async (silent = false) => {
-      setLocating(true);
-      setGpsWarning(null);
-      setPermissionDenied(false);
+  useEffect(() => {
+    return () => {
+      activeAbortRef.current?.abort();
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Redirect if customer already has an active booking (mirrors FE RescueLocationPage)
+  useEffect(() => {
+    if (!activeBooking) return;
+    const target =
+      activeBooking.status === 'SEARCHING'
+        ? `/customer/bookings/${activeBooking.id}`
+        : '/customer/bookings';
+    router.replace(target as '/customer/bookings');
+  }, [activeBooking, router]);
+
+  const runForwardSearch = useCallback(
+    async (searchText: string, proximityCoord: MapCoordinate | null) => {
+      const trimmed = searchText.trim();
+      if (trimmed.length < 2) {
+        setResults([]);
+        setEmptySearch(false);
+        setSearching(false);
+        return;
+      }
+
+      const { seq, signal } = beginRequest();
+      setSearching(true);
+      setLocationError(null);
+      setEmptySearch(false);
 
       try {
-        const servicesEnabled = await Location.hasServicesEnabledAsync();
-        if (!servicesEnabled) {
-          setGpsWarning(
-            'Dịch vụ vị trí (GPS) đang tắt. Bạn có thể bật GPS hoặc chạm trực tiếp lên bản đồ để chọn vị trí.',
-          );
-          if (!silent) {
-            showToast('Vui lòng bật GPS hoặc chọn vị trí trực tiếp trên bản đồ.', 'info');
-          }
-          return;
-        }
-
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') {
-          setPermissionDenied(true);
-          setGpsWarning(
-            'Chưa có quyền truy cập vị trí. Bạn vẫn có thể tìm kiếm địa chỉ hoặc chạm lên bản đồ để ghim vị trí.',
-          );
-          if (!silent) {
-            showToast('Quyền vị trí bị từ chối. Hãy tìm địa chỉ hoặc ghim trên bản đồ.', 'info');
-          }
-          return;
-        }
-
-        const pos = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
+        const found = await forwardGeocode(trimmed, {
+          signal,
+          proximity: proximityCoord,
         });
-
-        const nextCoord: MapCoordinate = {
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-        };
-        const acc =
-          typeof pos.coords.accuracy === 'number' && Number.isFinite(pos.coords.accuracy)
-            ? Math.round(pos.coords.accuracy)
-            : null;
-
-        setPin(nextCoord);
-        setAccuracyM(acc);
-        if (acc != null && acc > 100) {
-          setGpsWarning(
-            `Độ chính xác GPS hiện tại khoảng ±${acc} m. Hãy kiểm tra hoặc kéo ghim về đúng vị trí của bạn.`,
-          );
-        }
-
-        await resolveAddressForCoord(nextCoord);
-      } catch {
-        setGpsWarning(
-          'Không thể lấy vị trí GPS lúc này. Hãy thử lại hoặc chọn vị trí thủ công trên bản đồ.',
+        if (seq !== requestSeqRef.current) return;
+        setResults(found);
+        setEmptySearch(found.length === 0);
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+        if (seq !== requestSeqRef.current) return;
+        setResults([]);
+        setEmptySearch(false);
+        setLocationError(
+          err instanceof MapboxGeocodingError
+            ? err.message
+            : 'Không thể tìm kiếm địa chỉ lúc này. Vui lòng thử lại.',
         );
-        if (!silent) {
-          showToast('Không thể lấy tọa độ GPS. Hãy chọn vị trí trên bản đồ.', 'error');
-        }
       } finally {
-        setLocating(false);
+        if (seq === requestSeqRef.current) {
+          setSearching(false);
+        }
       }
     },
-    [resolveAddressForCoord, showToast],
+    [beginRequest],
   );
 
-  // Auto-locate once on initial mount if no draft location yet
-  useEffect(() => {
-    if (hasAutoLocatedRef.current || activeBooking || checkingActive) return;
-    hasAutoLocatedRef.current = true;
-    if (confirmedLocation) {
-      return;
-    }
-    const timer = setTimeout(() => {
-      void locateCurrentPosition(true);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [activeBooking, checkingActive, confirmedLocation, locateCurrentPosition]);
+  const handleQueryChange = (nextValue: string) => {
+    setQuery(nextValue);
+    // Clear prior confirmation whenever user edits address text so address and coordinates cannot drift.
+    setConfirmed(null);
+    saveConfirmedLocation(null);
+    setLocationError(null);
+    setAccuracyWarning(null);
+    setPermissionDenied(false);
+    setFailedCoordForRetry(null);
+    setEmptySearch(false);
 
-  // Debounced forward geocoding (350ms matching FE)
-  useEffect(() => {
-    const trimmed = searchQuery.trim();
-    if (trimmed.length < 2) {
-      return;
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      setSearching(true);
-      setSearchError(null);
-      forwardGeocode(trimmed, {
-        proximity: { latitude: pin.latitude, longitude: pin.longitude },
-        signal: controller.signal,
-      })
-        .then((items) => {
-          setSuggestions(items);
-        })
-        .catch((err) => {
-          if (controller.signal.aborted) return;
-          setSearchError(
-            err instanceof Error ? err.message : 'Không thể tìm kiếm địa chỉ lúc này.',
-          );
-          setSuggestions([]);
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) {
-            setSearching(false);
-          }
-        });
-    }, 350);
-
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [searchQuery, pin.latitude, pin.longitude]);
-
-  const handleSearchChange = (text: string) => {
-    setSearchQuery(text);
-    if (text.trim().length < 2) {
-      setSuggestions([]);
-      setSearchError(null);
+    if (nextValue.trim().length < 2) {
+      activeAbortRef.current?.abort();
+      requestSeqRef.current += 1;
       setSearching(false);
+      setResults([]);
+      return;
     }
+
+    const currentProximity = markerCoord;
+    debounceTimerRef.current = setTimeout(() => {
+      void runForwardSearch(nextValue, currentProximity);
+    }, 350);
   };
 
-  const handleSelectSuggestion = (item: GeocodingResult) => {
+  const handleSelectResult = (item: GeocodingResult) => {
     Keyboard.dismiss();
-    setPin({ latitude: item.latitude, longitude: item.longitude });
-    setAddress(item.placeName);
-    setAccuracyM(null);
-    setGpsWarning(null);
-    setSearchQuery('');
-    setSuggestions([]);
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+    }
+    activeAbortRef.current?.abort();
+    requestSeqRef.current += 1;
+    setSearching(false);
+    setResolvingAddress(false);
+
+    const nextConfirmed = {
+      address: item.address,
+      latitude: Number(item.latitude.toFixed(6)),
+      longitude: Number(item.longitude.toFixed(6)),
+      accuracyM: null,
+    };
+    setQuery(item.address);
+    setMarkerCoord({ latitude: nextConfirmed.latitude, longitude: nextConfirmed.longitude });
+    setConfirmed(nextConfirmed);
+    saveConfirmedLocation(nextConfirmed);
+    setResults([]);
+    setEmptySearch(false);
+    setLocationError(null);
+    setAccuracyWarning(null);
+    setPermissionDenied(false);
+    setFailedCoordForRetry(null);
   };
 
-  const handleMapSelect = (coord: MapCoordinate) => {
-    setPin(coord);
-    setAccuracyM(null);
-    void resolveAddressForCoord(coord);
-  };
+  const resolveCoordinateAddress = useCallback(
+    async (coord: MapCoordinate, accuracyM: number | null = null) => {
+      if (!isValidCoordinate(coord.latitude, coord.longitude)) {
+        setLocationError('Tọa độ vị trí không hợp lệ.');
+        return;
+      }
 
-  const handleConfirmLocation = () => {
-    const finalAddress = address.trim() || formatCoordFallback(pin);
-    setConfirmedLocation({
-      latitude: pin.latitude,
-      longitude: pin.longitude,
-      address: finalAddress,
-      accuracyM,
-    });
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+
+      const { seq, signal } = beginRequest();
+      setConfirmed(null);
+      saveConfirmedLocation(null);
+      setMarkerCoord(coord);
+      setResults([]);
+      setEmptySearch(false);
+      setLocationError(null);
+      setFailedCoordForRetry(null);
+      setResolvingAddress(true);
+
+      try {
+        // NOTE: reverseGeocode expects (latitude, longitude) — fixed from swapped args bug in Phase 03!
+        const resolved = await reverseGeocode(coord.latitude, coord.longitude, { signal });
+        if (seq !== requestSeqRef.current) return;
+
+        const finalAddress = resolved?.address || formatCoordFallback(coord);
+        const nextConfirmed = {
+          address: finalAddress,
+          latitude: coord.latitude,
+          longitude: coord.longitude,
+          accuracyM,
+        };
+        setQuery(finalAddress);
+        setConfirmed(nextConfirmed);
+        saveConfirmedLocation(nextConfirmed);
+        if (!resolved) {
+          setLocationError(
+            'Đã lấy tọa độ nhưng chưa tra cứu được tên đường. Bạn vẫn có thể tiếp tục với tọa độ này hoặc thử lại.',
+          );
+          setFailedCoordForRetry(coord);
+        }
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+        if (seq !== requestSeqRef.current) return;
+        setFailedCoordForRetry(coord);
+        setLocationError(
+          err instanceof MapboxGeocodingError
+            ? err.message
+            : 'Đã lấy được tọa độ nhưng không thể tra cứu địa chỉ. Vui lòng thử lại hoặc chọn điểm khác.',
+        );
+      } finally {
+        if (seq === requestSeqRef.current) {
+          setResolvingAddress(false);
+        }
+      }
+    },
+    [beginRequest, saveConfirmedLocation],
+  );
+
+  const handleUseGps = useCallback(async () => {
+    Keyboard.dismiss();
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+    }
+    activeAbortRef.current?.abort();
+    const gpsSeq = ++requestSeqRef.current;
+
+    setConfirmed(null);
+    saveConfirmedLocation(null);
+    setResults([]);
+    setEmptySearch(false);
+    setLocationError(null);
+    setAccuracyWarning(null);
+    setPermissionDenied(false);
+    setFailedCoordForRetry(null);
+    setGpsLoading(true);
+
+    try {
+      const gpsResult = await getCurrentDeviceLocation();
+      if (gpsSeq !== requestSeqRef.current) return;
+
+      if (!gpsResult.ok) {
+        if (gpsResult.code === 'PERMISSION_DENIED') {
+          setPermissionDenied(true);
+        }
+        setLocationError(gpsResult.message);
+        return;
+      }
+
+      if (gpsResult.accuracyM != null && gpsResult.accuracyM > 100) {
+        setAccuracyWarning(
+          `Độ chính xác GPS hiện tại khoảng ±${gpsResult.accuracyM} m. Bạn có thể kéo ghim trên bản đồ để chỉnh lại nếu cần.`,
+        );
+      }
+
+      await resolveCoordinateAddress(
+        { latitude: gpsResult.latitude, longitude: gpsResult.longitude },
+        gpsResult.accuracyM,
+      );
+    } finally {
+      if (gpsSeq === requestSeqRef.current) {
+        setGpsLoading(false);
+      }
+    }
+  }, [resolveCoordinateAddress, saveConfirmedLocation]);
+
+  const handleContinue = () => {
+    if (!confirmed || !isValidCoordinate(confirmed.latitude, confirmed.longitude)) return;
+    saveConfirmedLocation(confirmed);
     router.push('/customer/rescue/details');
   };
 
-  if (checkingActive || activeBooking) {
-    return <LoadingScreen message="Đang kiểm tra trạng thái cứu hộ..." />;
+  const flowHeader = (
+    <Header
+      title="Chọn vị trí"
+      subtitle="MotoFix · Khách hàng"
+      showBack
+      onBack={() => router.replace('/customer')}
+      rightSlot={
+        <Image
+          source={require('../../../../assets/images/logo-mark.png')}
+          style={styles.headerBrandMark}
+          resizeMode="contain"
+          accessibilityLabel="MotoFix"
+        />
+      }
+    />
+  );
+
+  if (checkingActive) {
+    return <LoadingScreen message="Đang kiểm tra đơn cứu hộ hiện tại..." />;
+  }
+
+  if (activeError) {
+    return (
+      <Screen header={flowHeader}>
+        <Card padding="md">
+          <ErrorState
+            title="Không thể kiểm tra đơn cứu hộ hiện tại"
+            description={normalizeApiError(activeErrorObj).message}
+            onRetry={() => {
+              void refetchActive();
+            }}
+          />
+        </Card>
+      </Screen>
+    );
+  }
+
+  if (activeBooking) {
+    return <LoadingScreen message="Đang mở đơn cứu hộ hiện tại..." />;
   }
 
   return (
-    <Screen
-      scroll={false}
-      padded={false}
-      keyboardAvoiding={false}
-      header={
-        <Header
-          title="Xác định vị trí"
-          subtitle="Bước 1 / 2"
-          showBack
-        />
-      }
-    >
-      <View style={styles.root}>
-        {/* Search Bar */}
-        <View
-          style={[
-            styles.searchContainer,
-            {
-              backgroundColor: theme.colors.surface,
-              borderBottomColor: theme.colors.border,
-            },
-          ]}
-        >
+    <Screen scroll padded keyboardAvoiding header={flowHeader}>
+      <View style={styles.wrap}>
+        {/* Intro Block (matches FE RescueLocationPage) */}
+        <View style={styles.intro}>
+          <AppText
+            variant="caption"
+            weight={theme.fontWeights.extrabold}
+            style={[styles.eyebrow, { color: theme.colors.primaryDark }]}
+          >
+            BƯỚC 1 / 2
+          </AppText>
+          <AppText variant="h2" weight={theme.fontWeights.extrabold} style={styles.title}>
+            Xe đang ở đâu?
+          </AppText>
+          <AppText variant="body" tone="subtext">
+            Lấy vị trí GPS, tìm kiếm địa chỉ hoặc chạm lên bản đồ để xác nhận điểm cứu hộ.
+          </AppText>
+        </View>
+
+        {/* Card 1: Search & GPS */}
+        <Card padding="sm" style={styles.cardBlock}>
           <View
             style={[
-              styles.searchInputWrap,
+              styles.inputBox,
               {
-                backgroundColor: theme.colors.gray,
+                backgroundColor: theme.colors.white,
                 borderColor: theme.colors.border,
                 borderRadius: theme.radii.default,
               },
             ]}
           >
-            <Feather name="search" size={18} color={theme.colors.subtext} />
+            <Feather name="search" size={17} color={theme.colors.subtext} />
             <TextInput
-              value={searchQuery}
-              onChangeText={handleSearchChange}
-              placeholder="Tìm địa chỉ, tên đường, phường/quận..."
+              value={query}
+              onChangeText={handleQueryChange}
+              placeholder="Nhập tên đường, số nhà, phường/xã..."
               placeholderTextColor={theme.colors.subtext}
-              style={[styles.searchInput, { color: theme.colors.text }]}
+              style={[styles.addressInput, { color: theme.colors.text }]}
+              maxLength={300}
+              autoCorrect={false}
               returnKeyType="search"
-              accessibilityLabel="Tìm kiếm địa chỉ cứu hộ"
+              accessibilityLabel="Địa điểm cứu hộ"
             />
             {searching ? (
               <ActivityIndicator size="small" color={theme.colors.primary} />
-            ) : searchQuery.length > 0 ? (
+            ) : query.length > 0 ? (
               <Pressable
-                onPress={() => {
-                  setSearchQuery('');
-                  setSuggestions([]);
-                }}
+                onPress={() => handleQueryChange('')}
                 hitSlop={8}
                 accessibilityRole="button"
-                accessibilityLabel="Xóa từ khóa tìm kiếm"
+                accessibilityLabel="Xóa địa chỉ"
               >
-                <Feather name="x" size={18} color={theme.colors.subtext} />
+                <Feather name="x" size={17} color={theme.colors.subtext} />
               </Pressable>
             ) : null}
           </View>
 
-          {searchError ? (
-            <AppText variant="caption" tone="error" style={styles.searchFeedback}>
-              {searchError}
-            </AppText>
-          ) : null}
+          <Button
+            title="Vị trí hiện tại"
+            variant="secondary"
+            size="md"
+            fullWidth
+            loading={gpsLoading}
+            leftIcon={<Feather name="crosshair" size={16} color={theme.colors.primaryDark} />}
+            onPress={() => {
+              void handleUseGps();
+            }}
+          />
 
-          {suggestions.length > 0 ? (
+          {(searching || resolvingAddress) && (
+            <AppText variant="caption" tone="subtext">
+              {resolvingAddress
+                ? 'Đang xác nhận địa chỉ từ tọa độ đã chọn...'
+                : 'Đang tìm kiếm địa chỉ...'}
+            </AppText>
+          )}
+
+          {results.length > 0 ? (
             <View
               style={[
-                styles.suggestionsList,
+                styles.resultList,
                 {
-                  backgroundColor: theme.colors.surface,
                   borderColor: theme.colors.border,
                   borderRadius: theme.radii.default,
+                  backgroundColor: theme.colors.white,
                 },
               ]}
             >
-              {suggestions.map((item) => (
+              {results.map((item, idx) => (
                 <Pressable
                   key={item.id}
-                  onPress={() => handleSelectSuggestion(item)}
+                  onPress={() => handleSelectResult(item)}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.address}
                   style={({ pressed }) => [
-                    styles.suggestionRow,
-                    {
-                      borderBottomColor: theme.colors.border,
-                      backgroundColor: pressed ? theme.colors.gray : 'transparent',
+                    styles.resultItem,
+                    idx < results.length - 1 && {
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderBottomColor: theme.colors.borderSubtle,
                     },
+                    pressed && { backgroundColor: theme.colors.primaryLight },
                   ]}
                 >
-                  <Feather name="map-pin" size={15} color={theme.colors.primary} />
-                  <AppText variant="caption" numberOfLines={2} style={styles.flex1}>
-                    {item.placeName}
-                  </AppText>
+                  <Feather
+                    name="map-pin"
+                    size={16}
+                    color={theme.colors.primary}
+                    style={styles.resultIcon}
+                  />
+                  <View style={styles.resultCopy}>
+                    <AppText
+                      variant="body"
+                      weight={theme.fontWeights.bold}
+                      style={styles.resultPrimary}
+                      numberOfLines={1}
+                    >
+                      {item.placeName}
+                    </AppText>
+                    <AppText variant="caption" tone="subtext" numberOfLines={2}>
+                      {item.context || item.address}
+                    </AppText>
+                  </View>
                 </Pressable>
               ))}
             </View>
           ) : null}
-        </View>
 
-        {/* Mapbox Map */}
-        <View style={styles.mapContainer}>
-          <MotoFixMap
-            marker={pin}
-            interactiveMarker
-            locating={locating}
-            onSelectCoordinate={handleMapSelect}
-            onLocateClick={() => {
-              void locateCurrentPosition(false);
-            }}
-            style={styles.mapFlex}
-          />
-          {locating ? (
+          {emptySearch && !searching ? (
             <View
               style={[
-                styles.locatingPill,
+                styles.emptyNotice,
                 {
-                  backgroundColor: theme.colors.surface,
-                  borderColor: theme.colors.border,
-                },
-              ]}
-            >
-              <ActivityIndicator size="small" color={theme.colors.primary} />
-              <AppText variant="caption" weight={theme.fontWeights.medium}>
-                Đang xác định GPS...
-              </AppText>
-            </View>
-          ) : null}
-        </View>
-
-        {/* Bottom Confirmation Panel */}
-        <Card padding="md" style={[styles.bottomSheet, { borderTopColor: theme.colors.border }]}>
-          {gpsWarning ? (
-            <View
-              style={[
-                styles.warningBox,
-                {
-                  backgroundColor: theme.colors.warningLight,
+                  backgroundColor: theme.colors.gray,
                   borderRadius: theme.radii.default,
                 },
               ]}
             >
-              <Feather name="alert-circle" size={16} color={theme.colors.warning} />
+              <AppText variant="caption" tone="subtext">
+                Không tìm thấy địa chỉ phù hợp. Vui lòng thử từ khóa cụ thể hơn hoặc chạm lên bản
+                đồ.
+              </AppText>
+            </View>
+          ) : null}
+
+          {accuracyWarning ? (
+            <View
+              style={[
+                styles.warningAlert,
+                {
+                  backgroundColor: theme.colors.warningLight,
+                  borderColor: theme.colors.warningBorder,
+                  borderRadius: theme.radii.default,
+                },
+              ]}
+            >
+              <Feather
+                name="alert-triangle"
+                size={16}
+                color={theme.colors.warningText}
+                style={styles.alertIcon}
+              />
+              <AppText variant="caption" style={[styles.flex1, { color: theme.colors.warningText }]}>
+                {accuracyWarning}
+              </AppText>
+            </View>
+          ) : null}
+
+          {locationError ? (
+            <View
+              style={[
+                styles.errorAlert,
+                {
+                  backgroundColor: theme.colors.errorLight,
+                  borderColor: theme.colors.errorBorder,
+                  borderRadius: theme.radii.default,
+                },
+              ]}
+            >
+              <Feather
+                name="alert-circle"
+                size={16}
+                color={theme.colors.error}
+                style={styles.alertIcon}
+              />
               <View style={styles.flex1}>
-                <AppText variant="caption" tone="warning">
-                  {gpsWarning}
+                <AppText variant="caption" tone="error" weight={theme.fontWeights.medium}>
+                  {locationError}
                 </AppText>
                 {permissionDenied ? (
                   <Pressable
                     onPress={() => {
                       void Linking.openSettings();
                     }}
-                    style={styles.settingsLink}
+                    style={styles.inlineLink}
                   >
-                    <AppText variant="caption" tone="primary" weight={theme.fontWeights.semibold}>
+                    <AppText variant="caption" tone="primary" weight={theme.fontWeights.bold}>
                       Mở cài đặt quyền vị trí
+                    </AppText>
+                  </Pressable>
+                ) : failedCoordForRetry ? (
+                  <Pressable
+                    onPress={() => {
+                      void resolveCoordinateAddress(failedCoordForRetry);
+                    }}
+                    style={styles.inlineLink}
+                  >
+                    <AppText variant="caption" tone="primary" weight={theme.fontWeights.bold}>
+                      Thử tra cứu địa chỉ lại
                     </AppText>
                   </Pressable>
                 ) : null}
               </View>
             </View>
           ) : null}
+        </Card>
 
-          <View style={styles.addressHeader}>
-            <Feather name="map-pin" size={18} color={theme.colors.primary} />
-            <View style={styles.flex1}>
-              <AppText variant="label" tone="subtext">
-                VỊ TRÍ CỨU HỘ ĐÃ CHỌN
-              </AppText>
-              <AppText variant="bodyMedium" weight={theme.fontWeights.semibold} numberOfLines={2}>
-                {resolvingAddress
-                  ? 'Đang lấy địa chỉ...'
-                  : address || formatCoordFallback(pin)}
-              </AppText>
-              <AppText variant="caption" tone="subtext">
-                {pin.latitude.toFixed(5)}, {pin.longitude.toFixed(5)}
-                {accuracyM != null ? ` · Sai số ±${accuracyM} m` : ''}
-              </AppText>
+        {/* Map Frame (fixed height matches FE mapFrame & avoids SurfaceView resize crash) */}
+        <View
+          style={[
+            styles.mapFrame,
+            {
+              borderColor: theme.colors.border,
+              borderRadius: theme.radii.default,
+              backgroundColor: theme.colors.white,
+            },
+          ]}
+        >
+          <MotoFixMap
+            marker={markerCoord}
+            interactiveMarker
+            locating={gpsLoading}
+            onLocateClick={() => {
+              void handleUseGps();
+            }}
+            onSelectCoordinate={(coord) => {
+              void resolveCoordinateAddress(coord, null);
+            }}
+            style={styles.mapInner}
+          />
+        </View>
+
+        {/* Card 2: Confirmation + Continue */}
+        <Card padding="sm" style={styles.cardBlock}>
+          {confirmed ? (
+            <View
+              style={[
+                styles.confirmedBox,
+                {
+                  backgroundColor: theme.colors.successLight,
+                  borderColor: theme.colors.successBorder,
+                  borderRadius: theme.radii.default,
+                },
+              ]}
+            >
+              <Feather
+                name="check-circle"
+                size={18}
+                color={theme.colors.success}
+                style={styles.confirmedIcon}
+              />
+              <View style={styles.confirmedCopy}>
+                <AppText variant="caption" tone="success" weight={theme.fontWeights.bold}>
+                  Đã xác nhận vị trí cứu hộ
+                </AppText>
+                <AppText variant="body" weight={theme.fontWeights.semibold}>
+                  {confirmed.address}
+                </AppText>
+                <AppText variant="caption" tone="subtext">
+                  Tọa độ: {confirmed.latitude.toFixed(5)}, {confirmed.longitude.toFixed(5)}
+                  {confirmed.accuracyM != null ? ` · Sai số ±${confirmed.accuracyM} m` : ''}
+                </AppText>
+              </View>
             </View>
-          </View>
-
-          <AppText variant="caption" tone="subtext">
-            Chạm hoặc kéo ghim màu cam trên bản đồ để chỉnh vị trí chính xác hơn.
-          </AppText>
+          ) : (
+            <AppText variant="caption" tone="subtext">
+              Vui lòng chọn một địa chỉ từ danh sách tìm kiếm, dùng GPS hoặc ghim trên bản đồ để
+              xác nhận điểm cứu hộ.
+            </AppText>
+          )}
 
           <Button
-            title="Xác nhận vị trí"
-            onPress={handleConfirmLocation}
-            disabled={resolvingAddress}
-            fullWidth
+            title="Tiếp tục"
             size="lg"
+            fullWidth
+            disabled={!confirmed || resolvingAddress || gpsLoading}
+            rightIcon={<Feather name="arrow-right" size={17} color={theme.colors.white} />}
+            onPress={handleContinue}
           />
         </Card>
       </View>
@@ -451,85 +658,111 @@ export function RescueLocationScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
+  headerBrandMark: {
+    width: 32,
+    height: 32,
   },
-  searchContainer: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    zIndex: 10,
+  wrap: {
+    gap: 14,
+    paddingBottom: 20,
   },
-  searchInputWrap: {
+  intro: {
+    gap: 4,
+    paddingVertical: 2,
+  },
+  eyebrow: {
+    letterSpacing: 1,
+    fontSize: 11.5,
+  },
+  title: {
+    fontSize: 21,
+  },
+  cardBlock: {
+    gap: 12,
+  },
+  inputBox: {
+    height: 44,
+    borderWidth: 1,
+    paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    height: 44,
   },
-  searchInput: {
+  addressInput: {
     flex: 1,
     fontSize: 14,
     paddingVertical: 0,
   },
-  searchFeedback: {
-    marginTop: 6,
-  },
-  suggestionsList: {
-    marginTop: 8,
+  resultList: {
     borderWidth: 1,
-    maxHeight: 200,
     overflow: 'hidden',
   },
-  suggestionRow: {
+  resultItem: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  resultIcon: {
+    marginTop: 2,
+  },
+  resultCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  resultPrimary: {
+    fontSize: 13.5,
+  },
+  emptyNotice: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  warningAlert: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     gap: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  mapContainer: {
-    flex: 1,
-    position: 'relative',
-  },
-  mapFlex: {
-    flex: 1,
-  },
-  locatingPill: {
-    position: 'absolute',
-    top: 12,
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
     borderWidth: 1,
   },
-  bottomSheet: {
-    borderRadius: 0,
-    borderLeftWidth: 0,
-    borderRightWidth: 0,
-    borderBottomWidth: 0,
-    borderTopWidth: 1,
-    gap: 10,
-  },
-  warningBox: {
+  errorAlert: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 8,
-    padding: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
   },
-  settingsLink: {
+  alertIcon: {
+    marginTop: 2,
+  },
+  inlineLink: {
     marginTop: 4,
   },
-  addressHeader: {
+  mapFrame: {
+    height: 300,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  mapInner: {
+    flex: 1,
+    height: '100%',
+  },
+  confirmedBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderWidth: 1,
+  },
+  confirmedIcon: {
+    marginTop: 2,
+  },
+  confirmedCopy: {
+    flex: 1,
+    gap: 2,
   },
   flex1: {
     flex: 1,

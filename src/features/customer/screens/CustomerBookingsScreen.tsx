@@ -23,8 +23,10 @@ import {
 } from '@/types/booking';
 import {
   formatBackendDateTime,
+  formatPaymentMethodLabel,
   formatShortBookingCode,
   formatVnd,
+  getReviewEligibility,
 } from '@/utils/formatters';
 
 type TabKey = 'active' | 'history';
@@ -35,81 +37,142 @@ const HISTORY_FILTERS: { key: BookingHistoryFilter; label: string }[] = [
   { key: 'CANCELLED', label: 'Đã hủy' },
 ];
 
-function BookingSummaryCard({
+function HistoryBookingCard({
   booking,
-  onPress,
+  onPressDetail,
 }: {
   booking: ActiveBooking;
-  onPress: () => void;
+  onPressDetail: () => void;
 }) {
   const { theme } = useAppTheme();
-  const meta = BOOKING_STATUS_META[booking.status] ?? {
+  const statusMeta = BOOKING_STATUS_META[booking.status] ?? {
     label: booking.status,
     tone: 'neutral' as const,
   };
-  const vehicleLabel = [booking.vehicleBrand, booking.vehicleModel]
-    .filter(Boolean)
-    .join(' ');
+  const vehicleTitle =
+    [booking.vehicleBrand, booking.vehicleModel].filter(Boolean).join(' ').trim() ||
+    'Xe máy cứu hộ';
+  const reviewEligibility = getReviewEligibility(booking);
 
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`Chi tiết đơn ${formatShortBookingCode(booking.id)}`}
-      style={({ pressed }) => [{ opacity: pressed ? 0.92 : 1 }]}
+    <View
+      style={[
+        styles.historyCard,
+        {
+          backgroundColor: theme.colors.white,
+          borderColor: theme.colors.border,
+          borderRadius: theme.radii.default,
+        },
+      ]}
     >
-      <Card padding="md" style={styles.bookingCard}>
-        <View style={styles.cardTopRow}>
-          <StatusBadge label={meta.label} tone={meta.tone} dot />
-          <AppText variant="caption" tone="subtext" weight={theme.fontWeights.semibold}>
-            {formatShortBookingCode(booking.id)}
-          </AppText>
-        </View>
-
-        <AppText variant="bodyMedium" weight={theme.fontWeights.semibold} numberOfLines={2}>
-          {booking.problemDescription}
-        </AppText>
-
-        {vehicleLabel ? (
-          <View style={styles.metaRow}>
-            <Feather name="truck" size={14} color={theme.colors.subtext} />
-            <AppText variant="caption" tone="subtext" numberOfLines={1} style={styles.flex1}>
-              {vehicleLabel}
-              {booking.vehicleLicensePlate ? ` · ${booking.vehicleLicensePlate}` : ''}
-            </AppText>
-          </View>
-        ) : null}
-
-        {booking.address ? (
-          <View style={styles.metaRow}>
-            <Feather name="map-pin" size={14} color={theme.colors.subtext} />
-            <AppText variant="caption" tone="subtext" numberOfLines={1} style={styles.flex1}>
-              {booking.address}
-            </AppText>
-          </View>
-        ) : null}
-
-        <View style={[styles.cardFooter, { borderTopColor: theme.colors.border }]}>
+      <View style={styles.historyCardHeader}>
+        <View style={styles.flex1}>
           <AppText variant="caption" tone="subtext">
+            {formatShortBookingCode(booking.id)} · Tạo lúc{' '}
             {formatBackendDateTime(booking.createdAt)}
           </AppText>
-          <View style={styles.cardFooterRight}>
-            {booking.totalAmount != null ? (
-              <AppText variant="bodyMedium" tone="primary" weight={theme.fontWeights.bold}>
-                {formatVnd(booking.totalAmount)}
-              </AppText>
-            ) : null}
-            <Feather name="chevron-right" size={16} color={theme.colors.subtext} />
-          </View>
+          <AppText variant="h3" weight={theme.fontWeights.extrabold} numberOfLines={2}>
+            {vehicleTitle}
+          </AppText>
         </View>
-      </Card>
-    </Pressable>
+        <StatusBadge label={statusMeta.label} tone={statusMeta.tone} />
+      </View>
+
+      <View style={styles.historyInfoStack}>
+        <View style={styles.infoCell}>
+          <Feather name="map-pin" size={15} color={theme.colors.subtext} />
+          <AppText variant="caption" tone="subtext" numberOfLines={1} style={styles.flex1}>
+            {booking.address || 'Theo tọa độ GPS'}
+          </AppText>
+        </View>
+        <View style={styles.infoCell}>
+          <Feather name="tool" size={15} color={theme.colors.subtext} />
+          <AppText variant="caption" tone="subtext" numberOfLines={1} style={styles.flex1}>
+            {booking.problemDescription}
+          </AppText>
+        </View>
+      </View>
+
+      {booking.status === 'COMPLETED' ? (
+        <View
+          style={[
+            styles.completedMetaRow,
+            {
+              borderRadius: theme.radii.default,
+            },
+          ]}
+        >
+          <AppText variant="caption" tone="subtext" style={styles.flex1}>
+            Hoàn tất: {formatBackendDateTime(booking.completedAt ?? booking.updatedAt)} ·{' '}
+            {formatPaymentMethodLabel(booking.paymentMethod)}
+          </AppText>
+          <AppText
+            variant="bodyMedium"
+            weight={theme.fontWeights.extrabold}
+            style={{ color: theme.colors.primaryDark }}
+          >
+            {booking.totalAmount != null ? formatVnd(booking.totalAmount) : '—'}
+          </AppText>
+        </View>
+      ) : null}
+
+      {booking.status === 'COMPLETED' && reviewEligibility.state !== 'NOT_APPLICABLE' ? (
+        <View style={styles.reviewStatusLine}>
+          <Feather
+            name={
+              reviewEligibility.state === 'REVIEWED'
+                ? 'check-circle'
+                : reviewEligibility.state === 'EXPIRED'
+                  ? 'clock'
+                  : 'star'
+            }
+            size={14}
+            color={
+              reviewEligibility.state === 'REVIEWED'
+                ? theme.colors.success
+                : reviewEligibility.state === 'EXPIRED'
+                  ? theme.colors.subtext
+                  : theme.colors.primaryDark
+            }
+          />
+          <AppText
+            variant="caption"
+            weight={theme.fontWeights.semibold}
+            style={{
+              color:
+                reviewEligibility.state === 'REVIEWED'
+                  ? theme.colors.success
+                  : reviewEligibility.state === 'EXPIRED'
+                    ? theme.colors.subtext
+                    : theme.colors.primaryDark,
+            }}
+          >
+            {reviewEligibility.remainingText}
+          </AppText>
+        </View>
+      ) : null}
+
+      <View style={[styles.historyCardFooter, { borderTopColor: theme.colors.border }]}>
+        <AppText variant="caption" tone="subtext">
+          {booking.vehicleLicensePlate || 'Chưa có biển số'}
+        </AppText>
+        <Button
+          title="Xem chi tiết"
+          variant="secondary"
+          size="sm"
+          rightIcon={<Feather name="arrow-right" size={14} color={theme.colors.primaryDark} />}
+          onPress={onPressDetail}
+        />
+      </View>
+    </View>
   );
 }
 
 /**
- * Customer Bookings Screen — mirrors MotoFIX-Frontend CustomerBookingsPage.tsx.
- * Tabs: "Đang xử lý" (active booking) and "Lịch sử" (COMPLETED / CANCELLED with pagination).
+ * Customer Bookings Screen — mirrors MotoFIX-Frontend CustomerBookingsPage.tsx & BookingHistorySection.tsx:
+ * - Underline compactTabs with tabCount badges
+ * - Active tab: dashed EmptyState OR currentBookingCard with 3px primary top accent & 2 stacked buttons
+ * - History tab: rounded-rect filter pills + count + BookingHistorySection cards + pagination bar
  */
 export function CustomerBookingsScreen() {
   const { theme } = useAppTheme();
@@ -122,7 +185,26 @@ export function CustomerBookingsScreen() {
   const activeQuery = useActiveBooking(true);
   useActiveBookingSync();
 
-  const historyQuery = useCustomerBookingHistory(filter, page, 10);
+  const historyTotalQuery = useCustomerBookingHistory('ALL', 0, 10, true);
+  const historyQuery = useCustomerBookingHistory(
+    tab === 'history' ? filter : 'ALL',
+    tab === 'history' ? page : 0,
+    10,
+    tab === 'history',
+  );
+
+  const activeBooking = activeQuery.data;
+  const activeVehicleHeading = activeBooking
+    ? [
+        [activeBooking.vehicleBrand, activeBooking.vehicleModel]
+          .filter(Boolean)
+          .join(' ')
+          .trim() || 'Yêu cầu cứu hộ xe máy',
+        activeBooking.vehicleLicensePlate ? `(${activeBooking.vehicleLicensePlate})` : null,
+      ]
+        .filter(Boolean)
+        .join(' ')
+    : '';
 
   const isRefreshing =
     tab === 'active'
@@ -135,7 +217,13 @@ export function CustomerBookingsScreen() {
     } else {
       void historyQuery.refetch();
     }
+    void historyTotalQuery.refetch();
   };
+
+  const historyItems = historyQuery.data?.content ?? [];
+  const totalElements = historyQuery.data?.totalElements ?? 0;
+  const totalPages = Math.max(1, historyQuery.data?.totalPages ?? 1);
+  const currentPage = historyQuery.data?.page ?? page;
 
   return (
     <Screen
@@ -154,41 +242,50 @@ export function CustomerBookingsScreen() {
     >
       <View style={styles.container}>
         <View style={styles.pageHead}>
-          <AppText variant="h1">Đơn của tôi</AppText>
+          <AppText variant="h1" weight={theme.fontWeights.extrabold}>
+            Đơn của tôi
+          </AppText>
           <AppText variant="body" tone="subtext">
-            Theo dõi yêu cầu cứu hộ hiện tại và lịch sử các chuyến trước.
+            Theo dõi đơn đang diễn ra và xem lại những lần sửa xe.
           </AppText>
         </View>
 
-        {/* Segmented Tabs */}
-        <View
-          style={[
-            styles.tabBar,
-            {
-              backgroundColor: theme.colors.gray,
-              borderRadius: theme.radii.md,
-            },
-          ]}
-        >
+        {/* Underline Compact Tabs (mirrors FE .compactTabs) */}
+        <View style={[styles.compactTabs, { borderBottomColor: theme.colors.border }]}>
           <Pressable
             onPress={() => setTab('active')}
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === 'active' }}
             style={[
-              styles.tabBtn,
-              { borderRadius: theme.radii.default },
-              tab === 'active' && {
-                backgroundColor: theme.colors.surface,
+              styles.compactTab,
+              {
+                borderBottomColor: tab === 'active' ? theme.colors.primary : 'transparent',
               },
             ]}
           >
             <AppText
-              variant="bodyMedium"
-              weight={tab === 'active' ? theme.fontWeights.semibold : theme.fontWeights.medium}
+              variant="body"
+              weight={tab === 'active' ? theme.fontWeights.extrabold : theme.fontWeights.semibold}
               tone={tab === 'active' ? 'primary' : 'subtext'}
             >
               Đang xử lý
             </AppText>
+            {activeBooking ? (
+              <View
+                style={[
+                  styles.tabCount,
+                  { backgroundColor: theme.colors.primaryLight },
+                ]}
+              >
+                <AppText
+                  variant="caption"
+                  weight={theme.fontWeights.bold}
+                  style={{ color: theme.colors.primaryDark }}
+                >
+                  1
+                </AppText>
+              </View>
+            ) : null}
           </Pressable>
 
           <Pressable
@@ -196,20 +293,35 @@ export function CustomerBookingsScreen() {
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === 'history' }}
             style={[
-              styles.tabBtn,
-              { borderRadius: theme.radii.default },
-              tab === 'history' && {
-                backgroundColor: theme.colors.surface,
+              styles.compactTab,
+              {
+                borderBottomColor: tab === 'history' ? theme.colors.primary : 'transparent',
               },
             ]}
           >
             <AppText
-              variant="bodyMedium"
-              weight={tab === 'history' ? theme.fontWeights.semibold : theme.fontWeights.medium}
+              variant="body"
+              weight={tab === 'history' ? theme.fontWeights.extrabold : theme.fontWeights.semibold}
               tone={tab === 'history' ? 'primary' : 'subtext'}
             >
               Lịch sử
             </AppText>
+            {historyTotalQuery.data ? (
+              <View
+                style={[
+                  styles.tabCount,
+                  { backgroundColor: theme.colors.primaryLight },
+                ]}
+              >
+                <AppText
+                  variant="caption"
+                  weight={theme.fontWeights.bold}
+                  style={{ color: theme.colors.primaryDark }}
+                >
+                  {historyTotalQuery.data.totalElements}
+                </AppText>
+              </View>
+            ) : null}
           </Pressable>
         </View>
 
@@ -222,114 +334,258 @@ export function CustomerBookingsScreen() {
           ) : activeQuery.isError ? (
             <Card padding="md">
               <ErrorState
-                title="Không thể tải đơn đang xử lý"
+                title="Không thể tải thông tin đơn cứu hộ"
                 description={normalizeApiError(activeQuery.error).message}
                 onRetry={() => {
                   void activeQuery.refetch();
                 }}
               />
             </Card>
-          ) : activeQuery.data ? (
-            <BookingSummaryCard
-              booking={activeQuery.data}
-              onPress={() => router.push(`/customer/bookings/${activeQuery.data!.id}`)}
-            />
-          ) : (
-            <Card padding="md">
-              <EmptyState
-                title="Chưa có yêu cầu cứu hộ nào đang xử lý"
-                description="Khi bạn gửi yêu cầu cứu hộ, tiến trình tìm thợ và sửa chữa sẽ hiển thị tại đây."
-                actionLabel="Yêu cầu cứu hộ"
-                onAction={() => router.push('/customer/rescue')}
+          ) : !activeBooking ? (
+            <View
+              style={[
+                styles.emptyStateCard,
+                {
+                  backgroundColor: theme.colors.white,
+                  borderColor: theme.colors.primaryBorder,
+                  borderRadius: theme.radii.default,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.emptyIconBox,
+                  {
+                    backgroundColor: theme.colors.primaryLight,
+                    borderRadius: theme.radii.default,
+                  },
+                ]}
+              >
+                <Feather name="clipboard" size={34} color={theme.colors.primary} />
+              </View>
+              <AppText variant="h2" weight={theme.fontWeights.extrabold} align="center">
+                Bạn chưa có đơn đang xử lý
+              </AppText>
+              <AppText variant="body" tone="subtext" align="center" style={styles.emptyDesc}>
+                Khi có đơn cứu hộ đang hoạt động, trạng thái và thông tin chi tiết sẽ hiển thị tại
+                đây để bạn theo dõi kịp thời.
+              </AppText>
+              <Button
+                title="Yêu cầu cứu hộ"
+                size="lg"
+                rightIcon={<Feather name="arrow-right" size={16} color={theme.colors.white} />}
+                onPress={() => router.push('/customer/rescue')}
               />
-            </Card>
+            </View>
+          ) : (
+            <View
+              style={[
+                styles.currentBookingCard,
+                {
+                  backgroundColor: theme.colors.white,
+                  borderColor: theme.colors.primaryBorder,
+                  borderRadius: theme.radii.default,
+                },
+              ]}
+            >
+              <View style={[styles.topAccentBar, { backgroundColor: theme.colors.primary }]} />
+
+              <View style={styles.overlineRow}>
+                <View
+                  style={[
+                    styles.liveIndicator,
+                    {
+                      backgroundColor: theme.colors.primary,
+                      borderColor: theme.colors.primaryLight,
+                    },
+                  ]}
+                />
+                <AppText
+                  variant="caption"
+                  tone="subtext"
+                  weight={theme.fontWeights.extrabold}
+                  style={styles.overlineText}
+                >
+                  ĐƠN ĐANG DIỄN RA
+                </AppText>
+              </View>
+
+              <View style={styles.currentTitleRow}>
+                <AppText
+                  variant="h3"
+                  weight={theme.fontWeights.extrabold}
+                  style={styles.flex1}
+                >
+                  {activeVehicleHeading}
+                </AppText>
+                <StatusBadge
+                  label={BOOKING_STATUS_META[activeBooking.status]?.label ?? activeBooking.status}
+                  tone={BOOKING_STATUS_META[activeBooking.status]?.tone ?? 'info'}
+                  dot
+                />
+              </View>
+
+              <AppText variant="caption" tone="subtext">
+                Mã đơn: {activeBooking.id} · {formatBackendDateTime(activeBooking.createdAt)}
+              </AppText>
+
+              <View style={styles.currentDetails}>
+                <View style={styles.currentDetail}>
+                  <Feather
+                    name="tool"
+                    size={16}
+                    color={theme.colors.secondary}
+                    style={styles.detailIcon}
+                  />
+                  <AppText variant="body" style={styles.flex1}>
+                    {activeBooking.problemDescription}
+                  </AppText>
+                </View>
+                <View style={styles.currentDetail}>
+                  <Feather
+                    name="map-pin"
+                    size={16}
+                    color={theme.colors.secondary}
+                    style={styles.detailIcon}
+                  />
+                  <AppText variant="body" style={styles.flex1}>
+                    {activeBooking.address || 'Theo tọa độ GPS'}
+                  </AppText>
+                </View>
+              </View>
+
+              <View style={styles.currentActions}>
+                <Button
+                  title={
+                    activeBooking.status === 'SEARCHING'
+                      ? 'Xem màn hình tìm thợ'
+                      : 'Tiếp tục theo dõi đơn'
+                  }
+                  fullWidth
+                  rightIcon={<Feather name="arrow-right" size={16} color={theme.colors.white} />}
+                  onPress={() => router.push(`/customer/bookings/${activeBooking.id}`)}
+                />
+                <Button
+                  title="Cập nhật trạng thái"
+                  variant="secondary"
+                  fullWidth
+                  loading={activeQuery.isFetching}
+                  leftIcon={
+                    <Feather name="refresh-cw" size={16} color={theme.colors.primaryDark} />
+                  }
+                  onPress={() => {
+                    void activeQuery.refetch();
+                  }}
+                />
+              </View>
+            </View>
           )
         ) : (
-          /* History Tab Content */
-          <View style={styles.historySection}>
+          /* History Tab Content (mirrors BookingHistorySection.tsx) */
+          <View style={styles.historyWrap}>
             <View style={styles.filterRow}>
-              {HISTORY_FILTERS.map((item) => {
-                const selected = filter === item.key;
-                return (
-                  <Pressable
-                    key={item.key}
-                    onPress={() => {
-                      setFilter(item.key);
-                      setPage(0);
-                    }}
-                    style={[
-                      styles.filterChip,
-                      {
-                        borderRadius: theme.radii.full,
-                        borderColor: selected ? theme.colors.primary : theme.colors.border,
-                        backgroundColor: selected
-                          ? theme.colors.primaryLight
-                          : theme.colors.surface,
-                      },
-                    ]}
-                  >
-                    <AppText
-                      variant="caption"
-                      weight={theme.fontWeights.semibold}
-                      tone={selected ? 'primary' : 'subtext'}
+              <View style={styles.filterPills}>
+                {HISTORY_FILTERS.map((item) => {
+                  const selected = filter === item.key;
+                  return (
+                    <Pressable
+                      key={item.key}
+                      onPress={() => {
+                        setFilter(item.key);
+                        setPage(0);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      style={[
+                        styles.filterBtn,
+                        {
+                          borderColor: selected ? theme.colors.primary : theme.colors.border,
+                          backgroundColor: selected
+                            ? theme.colors.primaryLight
+                            : theme.colors.white,
+                        },
+                      ]}
                     >
-                      {item.label}
-                    </AppText>
-                  </Pressable>
-                );
-              })}
+                      <AppText
+                        variant="caption"
+                        weight={selected ? theme.fontWeights.bold : theme.fontWeights.semibold}
+                        style={{
+                          color: selected ? theme.colors.primaryDark : theme.colors.subtext,
+                        }}
+                      >
+                        {item.label}
+                      </AppText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {historyQuery.data ? (
+                <AppText variant="caption" tone="subtext" weight={theme.fontWeights.semibold}>
+                  {totalElements} đơn{historyQuery.isFetching ? ' · Đang cập nhật...' : ''}
+                </AppText>
+              ) : null}
             </View>
 
             {historyQuery.isLoading ? (
               <Card padding="md">
-                <LoadingIndicator message="Đang tải lịch sử cứu hộ..." />
+                <LoadingIndicator message="Đang tải lịch sử đơn cứu hộ..." />
               </Card>
             ) : historyQuery.isError ? (
               <Card padding="md">
                 <ErrorState
-                  title="Không thể tải lịch sử đơn"
+                  title="Không thể tải lịch sử đơn cứu hộ"
                   description={normalizeApiError(historyQuery.error).message}
                   onRetry={() => {
                     void historyQuery.refetch();
                   }}
                 />
               </Card>
-            ) : !historyQuery.data || historyQuery.data.content.length === 0 ? (
+            ) : historyItems.length === 0 ? (
               <Card padding="md">
                 <EmptyState
-                  title="Chưa có đơn cứu hộ nào"
-                  description="Các yêu cầu đã hoàn thành hoặc đã hủy sẽ được lưu lại tại đây."
+                  icon={<Feather name="clock" size={26} color={theme.colors.primary} />}
+                  title="Chưa có lịch sử phù hợp"
+                  description={
+                    filter === 'COMPLETED'
+                      ? 'Chưa có đơn cứu hộ nào ở trạng thái đã hoàn thành.'
+                      : filter === 'CANCELLED'
+                        ? 'Chưa có đơn cứu hộ nào ở trạng thái đã hủy.'
+                        : 'Những đơn đã hoàn thành hoặc đã hủy sẽ được lưu tại đây.'
+                  }
                 />
               </Card>
             ) : (
-              <View style={styles.listStack}>
-                {historyQuery.data.content.map((booking) => (
-                  <BookingSummaryCard
+              <View style={styles.historyList}>
+                {historyItems.map((booking) => (
+                  <HistoryBookingCard
                     key={booking.id}
                     booking={booking}
-                    onPress={() => router.push(`/customer/bookings/${booking.id}`)}
+                    onPressDetail={() => router.push(`/customer/bookings/${booking.id}`)}
                   />
                 ))}
 
-                {historyQuery.data.totalPages > 1 ? (
-                  <View style={styles.paginationRow}>
-                    <Button
-                      title="Trang trước"
-                      variant="secondary"
-                      size="sm"
-                      disabled={historyQuery.data.first}
-                      onPress={() => setPage((p) => Math.max(0, p - 1))}
-                    />
+                {totalPages > 1 ? (
+                  <View style={styles.paginationBar}>
                     <AppText variant="caption" tone="subtext" weight={theme.fontWeights.semibold}>
-                      Trang {historyQuery.data.page + 1} / {historyQuery.data.totalPages}
+                      Trang {currentPage + 1} / {totalPages} ({totalElements} đơn)
                     </AppText>
-                    <Button
-                      title="Trang sau"
-                      variant="secondary"
-                      size="sm"
-                      disabled={historyQuery.data.last}
-                      onPress={() => setPage((p) => p + 1)}
-                    />
+                    <View style={styles.pageButtons}>
+                      <Button
+                        title="Trang trước"
+                        variant="secondary"
+                        size="sm"
+                        disabled={currentPage <= 0 || historyQuery.isFetching}
+                        onPress={() => setPage((p) => Math.max(0, p - 1))}
+                      />
+                      <Button
+                        title="Trang sau"
+                        variant="secondary"
+                        size="sm"
+                        disabled={currentPage + 1 >= totalPages || historyQuery.isFetching}
+                        onPress={() => setPage((p) => p + 1)}
+                      />
+                    </View>
                   </View>
                 ) : null}
               </View>
@@ -343,73 +599,185 @@ export function CustomerBookingsScreen() {
 
 const styles = StyleSheet.create({
   container: {
-    gap: 16,
-    paddingBottom: 16,
+    gap: 18,
+    paddingBottom: 20,
   },
   pageHead: {
     gap: 4,
   },
-  tabBar: {
+  compactTabs: {
     flexDirection: 'row',
-    padding: 4,
-    gap: 4,
+    borderBottomWidth: 1,
   },
-  tabBtn: {
+  compactTab: {
     flex: 1,
+    minHeight: 44,
     paddingVertical: 10,
+    borderBottomWidth: 3,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 7,
   },
-  historySection: {
+  tabCount: {
+    paddingHorizontal: 7,
+    paddingVertical: 1,
+    borderRadius: 5,
+  },
+  emptyStateCard: {
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    paddingVertical: 36,
+    paddingHorizontal: 20,
+    alignItems: 'center',
     gap: 12,
+  },
+  emptyIconBox: {
+    width: 72,
+    height: 72,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  emptyDesc: {
+    maxWidth: 340,
+    marginBottom: 6,
+  },
+  currentBookingCard: {
+    borderWidth: 1,
+    padding: 18,
+    gap: 10,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  topAccentBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 3,
+  },
+  overlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 2,
+  },
+  liveIndicator: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    borderWidth: 2,
+  },
+  overlineText: {
+    letterSpacing: 0.8,
+    fontSize: 11.5,
+  },
+  currentTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  currentDetails: {
+    gap: 8,
+    marginVertical: 4,
+  },
+  currentDetail: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  detailIcon: {
+    marginTop: 2,
+  },
+  currentActions: {
+    gap: 10,
+    marginTop: 4,
+  },
+  historyWrap: {
+    gap: 14,
   },
   filterRow: {
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  filterPills: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
     flexWrap: 'wrap',
   },
-  filterChip: {
-    borderWidth: 1,
+  filterBtn: {
+    height: 36,
     paddingHorizontal: 14,
-    paddingVertical: 7,
+    borderRadius: 6,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  listStack: {
+  historyList: {
     gap: 12,
   },
-  bookingCard: {
-    gap: 8,
+  historyCard: {
+    borderWidth: 1,
+    padding: 16,
+    gap: 10,
   },
-  cardTopRow: {
+  historyCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  historyInfoStack: {
+    gap: 6,
+  },
+  infoCell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  completedMetaRow: {
+    backgroundColor: '#f8fafc',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 10,
+    flexWrap: 'wrap',
   },
-  metaRow: {
+  reviewStatusLine: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+  },
+  historyCardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 12,
+  },
+  paginationBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 10,
+    paddingTop: 4,
+  },
+  pageButtons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   flex1: {
     flex: 1,
-  },
-  cardFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 10,
-    marginTop: 2,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  cardFooterRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  paginationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 6,
   },
 });

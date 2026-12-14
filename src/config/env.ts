@@ -1,0 +1,133 @@
+export type AppEnvName = 'development' | 'staging' | 'production';
+
+export interface AppEnvConfig {
+  appEnv: AppEnvName;
+  apiBaseUrl: string;
+  apiOrigin: string;
+  healthCheckUrl: string;
+  wsUrl: string;
+  apiTimeoutMs: number;
+  isRenderHosted: boolean;
+  mapboxPublicToken: string | null;
+  validationWarnings: string[];
+}
+
+const DEFAULT_API_BASE_URL = 'http://10.0.2.2:8080/api';
+const DEFAULT_API_TIMEOUT_MS = 15_000;
+
+function trimOrNull(value: string | undefined): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeUrlWithoutTrailingSlash(raw: string): string {
+  return raw.replace(/\/+$/, '');
+}
+
+function parseAppEnv(raw: string | null): AppEnvName {
+  if (raw === 'production' || raw === 'staging' || raw === 'development') {
+    return raw;
+  }
+  return __DEV__ ? 'development' : 'production';
+}
+
+function deriveOrigin(urlString: string): string {
+  try {
+    const parsed = new URL(urlString);
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return urlString.replace(/\/api(?:\/.*)?$/, '');
+  }
+}
+
+function deriveWsUrl(apiOrigin: string, configuredWs: string | null): string {
+  if (configuredWs) {
+    if (configuredWs.startsWith('ws://') || configuredWs.startsWith('wss://')) {
+      return normalizeUrlWithoutTrailingSlash(configuredWs);
+    }
+    if (configuredWs.startsWith('http://') || configuredWs.startsWith('https://')) {
+      return normalizeUrlWithoutTrailingSlash(configuredWs.replace(/^http/i, 'ws'));
+    }
+    const path = configuredWs.startsWith('/') ? configuredWs : `/${configuredWs}`;
+    return `${apiOrigin.replace(/^http/i, 'ws')}${path}`;
+  }
+  return `${apiOrigin.replace(/^http/i, 'ws')}/ws`;
+}
+
+export function isRenderHostUrl(urlString: string | null | undefined): boolean {
+  if (!urlString) return false;
+  try {
+    const host = new URL(urlString).hostname.toLowerCase();
+    return host.endsWith('.onrender.com') || host === 'onrender.com';
+  } catch {
+    return urlString.toLowerCase().includes('.onrender.com');
+  }
+}
+
+function loadEnvConfig(): AppEnvConfig {
+  const warnings: string[] = [];
+
+  const appEnv = parseAppEnv(trimOrNull(process.env.EXPO_PUBLIC_APP_ENV));
+
+  const rawApiBase = trimOrNull(process.env.EXPO_PUBLIC_API_BASE_URL);
+  let apiBaseUrl = DEFAULT_API_BASE_URL;
+
+  if (rawApiBase) {
+    try {
+      const parsed = new URL(rawApiBase);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        warnings.push('EXPO_PUBLIC_API_BASE_URL phải sử dụng giao thức http:// hoặc https://.');
+      } else {
+        apiBaseUrl = normalizeUrlWithoutTrailingSlash(rawApiBase);
+      }
+    } catch {
+      warnings.push('EXPO_PUBLIC_API_BASE_URL không phải URL hợp lệ; đang dùng mặc định.');
+    }
+  } else {
+    warnings.push(
+      'Chưa cấu hình EXPO_PUBLIC_API_BASE_URL; đang dùng mặc định local Android Emulator (http://10.0.2.2:8080/api).',
+    );
+  }
+
+  const apiOrigin = deriveOrigin(apiBaseUrl);
+  const healthCheckUrl = `${apiOrigin}/health`;
+  const wsUrl = deriveWsUrl(apiOrigin, trimOrNull(process.env.EXPO_PUBLIC_WS_URL));
+
+  const rawTimeout = trimOrNull(process.env.EXPO_PUBLIC_API_TIMEOUT_MS);
+  const parsedTimeout = rawTimeout ? Number(rawTimeout) : DEFAULT_API_TIMEOUT_MS;
+  const apiTimeoutMs =
+    Number.isFinite(parsedTimeout) && parsedTimeout >= 1_000 && parsedTimeout <= 120_000
+      ? parsedTimeout
+      : DEFAULT_API_TIMEOUT_MS;
+
+  if (rawTimeout && apiTimeoutMs !== parsedTimeout) {
+    warnings.push('EXPO_PUBLIC_API_TIMEOUT_MS ngoài phạm vi 1000–120000ms; đang dùng 15000ms.');
+  }
+
+  const rawMapbox = trimOrNull(process.env.EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN);
+  let mapboxPublicToken: string | null = null;
+  if (rawMapbox) {
+    if (rawMapbox.startsWith('sk.')) {
+      warnings.push('Từ chối EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN dạng secret (sk.*). Chỉ dùng token công khai pk.*.');
+    } else if (rawMapbox.startsWith('pk.')) {
+      mapboxPublicToken = rawMapbox;
+    } else {
+      warnings.push('EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN không bắt đầu bằng pk.*.');
+    }
+  }
+
+  return {
+    appEnv,
+    apiBaseUrl,
+    apiOrigin,
+    healthCheckUrl,
+    wsUrl,
+    apiTimeoutMs,
+    isRenderHosted: isRenderHostUrl(apiBaseUrl),
+    mapboxPublicToken,
+    validationWarnings: warnings,
+  };
+}
+
+export const env: AppEnvConfig = loadEnvConfig();

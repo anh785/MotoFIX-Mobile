@@ -1,0 +1,104 @@
+import type { ReactNode } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+  type ScrollViewProps,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
+import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
+import { useAppTheme } from '@/theme';
+
+export interface ScreenProps {
+  children: ReactNode;
+  scroll?: boolean;
+  padded?: boolean;
+  edges?: Edge[];
+  header?: ReactNode;
+  keyboardAvoiding?: boolean;
+  contentContainerStyle?: StyleProp<ViewStyle>;
+  scrollProps?: Omit<ScrollViewProps, 'contentContainerStyle'>;
+}
+
+/**
+ * Standard MotoFIX Mobile screen wrapper:
+ * - Handles SafeArea edges natively.
+ * - Handles KeyboardAvoidingView for forms.
+ * - Intentionally has NO Footer (Footer is completely removed on Mobile per Phase 01 spec).
+ */
+export function Screen({
+  children,
+  scroll = true,
+  padded = true,
+  edges = ['top', 'bottom', 'left', 'right'],
+  header,
+  keyboardAvoiding = true,
+  contentContainerStyle,
+  scrollProps,
+}: ScreenProps) {
+  const { theme } = useAppTheme();
+
+  const innerContent = scroll ? (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={[
+        styles.scrollContent,
+        padded && { padding: theme.spacing[4] },
+        contentContainerStyle,
+      ]}
+      {...scrollProps}
+    >
+      {children}
+    </ScrollView>
+  ) : (
+    <View
+      style={[
+        styles.staticContent,
+        padded && { padding: theme.spacing[4] },
+        contentContainerStyle,
+      ]}
+    >
+      {children}
+    </View>
+  );
+
+  const body = keyboardAvoiding ? (
+    <KeyboardAvoidingView
+      style={styles.flex}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
+      {innerContent}
+    </KeyboardAvoidingView>
+  ) : (
+    innerContent
+  );
+
+  return (
+    <SafeAreaView
+      edges={edges}
+      style={[styles.safe, { backgroundColor: theme.colors.background }]}
+    >
+      {header}
+      {body}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+  },
+  flex: {
+    flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
+  },
+  staticContent: {
+    flex: 1,
+  },
+});

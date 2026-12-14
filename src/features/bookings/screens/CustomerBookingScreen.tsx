@@ -4,10 +4,12 @@ import { useState } from 'react';
 import { Image, Modal, RefreshControl, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
 import { Header, Screen } from '@/components/layout';
+import { MotoFixMap } from '@/components/map/MotoFixMap';
 import {
   AppText,
   Button,
   Card,
+  Dialog,
   Divider,
   ErrorState,
   Input,
@@ -16,28 +18,40 @@ import {
   useToast,
 } from '@/components/ui';
 import {
+  BookingFlowHeader,
+  BookingTrackingPanel,
+  QuoteCard,
+  QuoteHistoryModal,
+  ReviewBlock,
+} from '@/features/bookings/components';
+import {
+  useAcceptQuoteMutation,
   useBookingDetail,
+  useBookingProviderLocation,
+  useBookingQuotes,
   useBookingRealtimeSync,
+  useBookingRoute,
   useCancelBookingMutation,
   usePublicProviderProfile,
 } from '@/features/bookings/hooks/useBookingFlow';
+import { useRescueDraftStore } from '@/features/bookings/stores/rescueDraftStore';
 import { useAppTheme } from '@/theme';
-import { BOOKING_STATUS_META, getBookingFlowStepIndex } from '@/types/booking';
-import { canCustomerCancelBooking } from '@/utils/bookingRules';
+import { BOOKING_STATUS_META, isProviderSelectedStatus, type QuoteResponse } from '@/types/booking';
 import {
-  formatBackendDateTime,
-  formatVnd,
-} from '@/utils/formatters';
+  canCustomerCancelBooking,
+  canTrackProviderLocation,
+  canViewBookingRoute,
+  findAcceptedQuote,
+  findPendingQuote,
+} from '@/utils/bookingRules';
+import { formatBackendDateTime, formatPaymentMethodLabel, formatVnd } from '@/utils/formatters';
 import { BookingSearchingScreen } from './BookingSearchingScreen';
-
-const FLOW_STEPS = ['Tìm thợ', 'Thợ đến', 'Khám xe', 'Sửa xe', 'Thanh toán'] as const;
 
 /**
  * Customer Booking Detail Screen (/customer/bookings/[bookingId]).
  * - Renders BookingSearchingScreen while status === 'SEARCHING'.
- * - After provider selection or terminal state (COMPLETED / CANCELLED), shows
- *   accurate booking status, selected provider info, and allowed cancel action.
- *   (Chat, live tracking, repair quotes, payment, and reviews belong to later phases.)
+ * - Handles full post-selection rescue lifecycle: waiting departure, live tracking,
+ *   quote approval/revision, payment waiting, completed review, and cancelled rebook.
  */
 export function CustomerBookingScreen() {
   const { bookingId } = useLocalSearchParams<{ bookingId: string }>();
@@ -50,8 +64,31 @@ export function CustomerBookingScreen() {
 
   const booking = detailQuery.data;
   const providerProfileQuery = usePublicProviderProfile(booking?.providerId);
+
+  const isQuoteStage =
+    booking != null &&
+    (booking.status === 'INSPECTING' ||
+      booking.status === 'AWAITING_QUOTE_APPROVAL' ||
+      booking.status === 'IN_PROGRESS' ||
+      booking.status === 'WAITING_PAYMENT' ||
+      booking.status === 'COMPLETED' ||
+      booking.status === 'CANCELLED');
+
+  const quotesQuery = useBookingQuotes(bookingId, isQuoteStage);
+  const quotes = quotesQuery.data ?? [];
+  const pendingQuote = findPendingQuote(quotes);
+  const acceptedQuote = findAcceptedQuote(quotes);
+
+  const trackLocation = canTrackProviderLocation(booking);
+  const viewRoute = canViewBookingRoute(booking, 'CUSTOMER');
+  const locationQuery = useBookingProviderLocation(bookingId, trackLocation);
+  const routeQuery = useBookingRoute(bookingId, viewRoute);
+
+  const acceptQuote = useAcceptQuoteMutation(bookingId);
   const cancelBooking = useCancelBookingMutation(bookingId);
 
+  const [quoteToAccept, setQuoteToAccept] = useState<QuoteResponse | null>(null);
+  const [quoteHistoryOpen, setQuoteHistoryOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
 
@@ -90,16 +127,20 @@ export function CustomerBookingScreen() {
     label: booking.status,
     tone: 'neutral' as const,
   };
-  const stepIndex = getBookingFlowStepIndex(booking.status);
-  const isTerminal = booking.status === 'COMPLETED' || booking.status === 'CANCELLED';
-  const canCancel = canCustomerCancelBooking(booking, []);
-  const vehicleText = [
-    booking.vehicleBrand,
-    booking.vehicleModel,
-    booking.vehicleLicensePlate,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const canCancel = canCustomerCancelBooking(booking, quotes);
+  const activeTotalAmount = booking.totalAmount ?? acceptedQuote?.totalAmount ?? null;
+
+  const handleConfirmAcceptQuote = async () => {
+    if (!quoteToAccept) return;
+    try {
+      await acceptQuote.mutateAsync(quoteToAccept.id);
+      setQuoteToAccept(null);
+      showToast('Đã chấp nhận báo giá! Thợ sẽ tiến hành sửa chữa.', 'success');
+    } catch (err) {
+      setQuoteToAccept(null);
+      showToast(normalizeApiError(err).message || 'Không thể chấp nhận báo giá.', 'error');
+    }
+  };
 
   const handleConfirmCancel = async () => {
     try {
@@ -112,6 +153,23 @@ export function CustomerBookingScreen() {
       setCancelOpen(false);
       showToast(apiErr.message || 'Không thể hủy đơn lúc này.', 'error');
     }
+  };
+
+  const handleRebook = () => {
+    const store = useRescueDraftStore.getState();
+    store.setConfirmedLocation({
+      address: booking.address || '',
+      latitude: booking.latitude,
+      longitude: booking.longitude,
+    });
+    store.setVehicleFields({
+      selectedVehicleId: null,
+      vehicleBrand: booking.vehicleBrand || '',
+      vehicleModel: booking.vehicleModel || '',
+      vehicleLicensePlate: booking.vehicleLicensePlate || '',
+    });
+    store.setProblemDescription(booking.problemDescription || '');
+    router.push('/customer/rescue/details');
   };
 
   return (
@@ -138,6 +196,7 @@ export function CustomerBookingScreen() {
             refreshing={detailQuery.isFetching && !detailQuery.isLoading}
             onRefresh={() => {
               void detailQuery.refetch();
+              if (isQuoteStage) void quotesQuery.refetch();
             }}
             tintColor={theme.colors.primary}
             colors={[theme.colors.primary]}
@@ -146,109 +205,16 @@ export function CustomerBookingScreen() {
       }}
     >
       <View style={styles.container}>
-        {!isTerminal ? (
-          <View
-            style={[
-              styles.flowStepBar,
-              {
-                backgroundColor: theme.colors.white,
-                borderColor: theme.colors.border,
-                borderRadius: theme.radii.default,
-              },
-            ]}
-          >
-            {FLOW_STEPS.map((label, idx) => {
-              const active = idx <= stepIndex;
-              const isCurrent = idx === stepIndex;
-              return (
-                <View key={label} style={styles.stepItem}>
-                  <View
-                    style={[
-                      styles.stepNode,
-                      {
-                        backgroundColor: active ? theme.colors.primary : theme.colors.gray,
-                        borderColor: active ? theme.colors.primary : theme.colors.border,
-                      },
-                    ]}
-                  >
-                    <AppText
-                      variant="caption"
-                      weight={theme.fontWeights.extrabold}
-                      style={{
-                        color: active ? theme.colors.white : theme.colors.subtext,
-                        fontSize: 11,
-                      }}
-                    >
-                      {idx + 1}
-                    </AppText>
-                  </View>
-                  <AppText
-                    variant="caption"
-                    weight={isCurrent ? theme.fontWeights.extrabold : theme.fontWeights.semibold}
-                    style={{
-                      color: isCurrent ? theme.colors.primaryDark : theme.colors.subtext,
-                      fontSize: 11,
-                    }}
-                    numberOfLines={1}
-                  >
-                    {label}
-                  </AppText>
-                </View>
-              );
-            })}
-          </View>
-        ) : null}
-
-        <Card padding="md" style={styles.card}>
-          <View style={styles.rowBetween}>
-            <StatusBadge label={meta.label} tone={meta.tone} dot />
-            <AppText variant="caption" tone="subtext">
-              {formatBackendDateTime(booking.createdAt)}
-            </AppText>
-          </View>
-
-          <AppText variant="bodyMedium" weight={theme.fontWeights.semibold}>
-            {booking.problemDescription}
-          </AppText>
-
-          {booking.address ? (
-            <View style={styles.metaRow}>
-              <Feather name="map-pin" size={15} color={theme.colors.primary} />
-              <AppText variant="caption" tone="subtext" style={styles.flex1}>
-                {booking.address}
-              </AppText>
-            </View>
-          ) : null}
-
-          {vehicleText ? (
-            <View style={styles.metaRow}>
-              <Feather name="truck" size={15} color={theme.colors.subtext} />
-              <AppText variant="caption" tone="subtext" style={styles.flex1}>
-                {vehicleText}
-              </AppText>
-            </View>
-          ) : null}
-
-          {booking.totalAmount != null ? (
-            <>
-              <Divider />
-              <View style={styles.rowBetween}>
-                <AppText variant="body" tone="subtext">
-                  Tổng chi phí
-                </AppText>
-                <AppText variant="h3" tone="primary">
-                  {formatVnd(booking.totalAmount)}
-                </AppText>
-              </View>
-            </>
-          ) : null}
-        </Card>
+        <BookingFlowHeader booking={booking} />
 
         {booking.providerId && providerProfileQuery.data ? (
           <Card padding="md" style={styles.card}>
-            <AppText variant="label" tone="subtext">
-              THỢ ĐƯỢC CHỌN
-            </AppText>
+            <View style={styles.rowBetween}>
+              <AppText variant="label" tone="subtext">
+                THỢ ĐƯỢC CHỌN
+              </AppText>
+              <StatusBadge label={meta.label} tone={meta.tone} dot />
+            </View>
             <AppText variant="h3">
               {providerProfileQuery.data.businessName || 'Cơ sở sửa xe MotoFix'}
             </AppText>
@@ -269,21 +235,226 @@ export function CustomerBookingScreen() {
           </Card>
         ) : null}
 
-        {booking.media && booking.media.length > 0 ? (
+        {isProviderSelectedStatus(booking.status) ? (
           <Card padding="md" style={styles.card}>
-            <AppText variant="label" tone="subtext">
-              HÌNH ẢNH / VIDEO ĐÍNH KÈM ({booking.media.length})
+            <AppText variant="h3">Đang chờ thợ xuất phát</AppText>
+            <AppText variant="body" tone="subtext">
+              Thợ đã nhận đơn và đang chuẩn bị di chuyển tới vị trí của bạn.
             </AppText>
-            <View style={styles.mediaRow}>
-              {booking.media.map((m, idx) => (
-                <Image
-                  key={`${m.url}_${idx}`}
-                  source={{ uri: m.url }}
-                  style={[styles.mediaThumb, { borderRadius: theme.radii.default }]}
-                />
-              ))}
+            <View
+              style={[
+                styles.mapWrap,
+                { borderColor: theme.colors.border, borderRadius: theme.radii.default },
+              ]}
+            >
+              <MotoFixMap
+                marker={{ latitude: booking.latitude, longitude: booking.longitude }}
+                style={styles.map}
+              />
             </View>
           </Card>
+        ) : null}
+
+        {booking.status === 'PROVIDER_EN_ROUTE' ? (
+          <BookingTrackingPanel
+            customerCoord={{ latitude: booking.latitude, longitude: booking.longitude }}
+            providerLocation={locationQuery.data}
+            routeData={routeQuery.data}
+            routeLoading={routeQuery.isFetching}
+            routeError={routeQuery.error}
+            onRefreshRoute={() => {
+              void routeQuery.refetch();
+            }}
+            title="Thợ đang trên đường đến"
+          />
+        ) : null}
+
+        {booking.status === 'INSPECTING' || booking.status === 'AWAITING_QUOTE_APPROVAL' ? (
+          <View style={styles.stack}>
+            <Card padding="md" style={styles.card}>
+              <AppText variant="h3">Thợ đang kiểm tra xe</AppText>
+              <AppText variant="body" tone="subtext">
+                {pendingQuote
+                  ? 'Thợ đã gửi báo giá chi tiết. Vui lòng kiểm tra và chấp nhận báo giá để bắt đầu sửa chữa.'
+                  : 'Đang đợi thợ khám xe và lập báo giá chi tiết.'}
+              </AppText>
+            </Card>
+
+            {pendingQuote ? (
+              <QuoteCard
+                quote={pendingQuote}
+                footerAction={
+                  <Button
+                    title={`Chấp nhận báo giá v${pendingQuote.version}`}
+                    onPress={() => setQuoteToAccept(pendingQuote)}
+                    fullWidth
+                  />
+                }
+              />
+            ) : null}
+
+            {quotes.length > 0 ? (
+              <Button
+                title={`Xem lịch sử báo giá (${quotes.length})`}
+                variant="ghost"
+                onPress={() => setQuoteHistoryOpen(true)}
+                fullWidth
+              />
+            ) : null}
+          </View>
+        ) : null}
+
+        {booking.status === 'IN_PROGRESS' ? (
+          <View style={styles.stack}>
+            <Card padding="md" style={styles.card}>
+              <AppText variant="h3">Đang tiến hành sửa chữa</AppText>
+              <AppText variant="body" tone="subtext">
+                {pendingQuote
+                  ? 'Thợ vừa gửi bản điều chỉnh báo giá. Vui lòng xem xét và xác nhận.'
+                  : 'Thợ đang sửa chữa theo báo giá bạn đã phê duyệt.'}
+              </AppText>
+            </Card>
+
+            {pendingQuote ? (
+              <QuoteCard
+                quote={pendingQuote}
+                title={`Báo giá điều chỉnh v${pendingQuote.version}`}
+                comparedAcceptedQuote={acceptedQuote}
+                footerAction={
+                  <Button
+                    title={`Chấp nhận báo giá v${pendingQuote.version}`}
+                    onPress={() => setQuoteToAccept(pendingQuote)}
+                    fullWidth
+                  />
+                }
+              />
+            ) : null}
+
+            {acceptedQuote ? (
+              <QuoteCard quote={acceptedQuote} title={`Báo giá đã duyệt v${acceptedQuote.version}`} />
+            ) : null}
+
+            {quotes.length > 0 ? (
+              <Button
+                title={`Xem lịch sử báo giá (${quotes.length})`}
+                variant="ghost"
+                onPress={() => setQuoteHistoryOpen(true)}
+                fullWidth
+              />
+            ) : null}
+          </View>
+        ) : null}
+
+        {booking.status === 'WAITING_PAYMENT' ? (
+          <View style={styles.stack}>
+            <Card padding="md" style={styles.card}>
+              <AppText variant="h3">Thợ đã sửa xong – Chờ thanh toán</AppText>
+              <View
+                style={[
+                  styles.paymentBox,
+                  {
+                    backgroundColor: theme.colors.primaryLight,
+                    borderColor: theme.colors.primaryBorder,
+                    borderRadius: theme.radii.default,
+                  },
+                ]}
+              >
+                <AppText variant="caption" tone="primaryDark">
+                  Tổng chi phí cần thanh toán
+                </AppText>
+                <AppText variant="hero" tone="primary">
+                  {formatVnd(activeTotalAmount)}
+                </AppText>
+              </View>
+              <AppText variant="body" tone="subtext">
+                Vui lòng thanh toán trực tiếp cho thợ bằng Tiền mặt hoặc Chuyển khoản và đợi thợ xác nhận đã nhận tiền để hoàn tất đơn.
+              </AppText>
+            </Card>
+
+            {acceptedQuote ? <QuoteCard quote={acceptedQuote} /> : null}
+            {quotes.length > 0 ? (
+              <Button
+                title={`Xem lịch sử báo giá (${quotes.length})`}
+                variant="ghost"
+                onPress={() => setQuoteHistoryOpen(true)}
+                fullWidth
+              />
+            ) : null}
+          </View>
+        ) : null}
+
+        {booking.status === 'COMPLETED' ? (
+          <View style={styles.stack}>
+            <Card padding="md" style={styles.card}>
+              <AppText variant="h3" tone="success">
+                Đã hoàn thành sửa chữa
+              </AppText>
+              <Divider />
+              <View style={styles.rowBetween}>
+                <AppText variant="body" tone="subtext">
+                  Tổng thanh toán
+                </AppText>
+                <AppText variant="h3" tone="primary">
+                  {formatVnd(activeTotalAmount)}
+                </AppText>
+              </View>
+              <View style={styles.rowBetween}>
+                <AppText variant="body" tone="subtext">
+                  Phương thức
+                </AppText>
+                <AppText variant="bodyMedium" weight={theme.fontWeights.semibold}>
+                  {formatPaymentMethodLabel(booking.paymentMethod)}
+                </AppText>
+              </View>
+              <View style={styles.rowBetween}>
+                <AppText variant="body" tone="subtext">
+                  Hoàn thành lúc
+                </AppText>
+                <AppText variant="caption" tone="subtext">
+                  {formatBackendDateTime(booking.completedAt ?? booking.updatedAt)}
+                </AppText>
+              </View>
+            </Card>
+
+            <ReviewBlock booking={booking} />
+
+            {quotes.length > 0 ? (
+              <Button
+                title={`Xem lịch sử báo giá (${quotes.length})`}
+                variant="secondary"
+                onPress={() => setQuoteHistoryOpen(true)}
+                fullWidth
+              />
+            ) : null}
+
+            <Button
+              title="Tạo yêu cầu mới"
+              onPress={() => router.replace('/customer/rescue')}
+              fullWidth
+            />
+          </View>
+        ) : null}
+
+        {booking.status === 'CANCELLED' ? (
+          <View style={styles.stack}>
+            <Card padding="md" style={styles.card}>
+              <AppText variant="h3" tone="error">
+                Đơn cứu hộ này đã được hủy
+              </AppText>
+              <AppText variant="body" tone="subtext">
+                Bạn có thể đặt lại yêu cầu mới với thông tin vị trí và phương tiện của đơn này.
+              </AppText>
+              <Button title="Đặt lại đơn" onPress={handleRebook} fullWidth />
+            </Card>
+            {quotes.length > 0 ? (
+              <Button
+                title={`Xem lịch sử báo giá (${quotes.length})`}
+                variant="secondary"
+                onPress={() => setQuoteHistoryOpen(true)}
+                fullWidth
+              />
+            ) : null}
+          </View>
         ) : null}
 
         {canCancel ? (
@@ -302,6 +473,25 @@ export function CustomerBookingScreen() {
           fullWidth
         />
       </View>
+
+      <QuoteHistoryModal
+        visible={quoteHistoryOpen}
+        quotes={quotes}
+        onClose={() => setQuoteHistoryOpen(false)}
+      />
+
+      <Dialog
+        visible={Boolean(quoteToAccept)}
+        title={`Chấp nhận báo giá v${quoteToAccept?.version ?? ''}?`}
+        description={`Tổng chi phí dự kiến: ${formatVnd(quoteToAccept?.totalAmount)}. Sau khi xác nhận, thợ sẽ tiến hành sửa chữa theo các hạng mục đã báo.`}
+        confirmLabel="Xác nhận chấp nhận"
+        cancelLabel="Xem lại"
+        loading={acceptQuote.isPending}
+        onConfirm={() => {
+          void handleConfirmAcceptQuote();
+        }}
+        onClose={() => setQuoteToAccept(null)}
+      />
 
       <Modal
         visible={cancelOpen}
@@ -360,25 +550,8 @@ const styles = StyleSheet.create({
     gap: 14,
     paddingBottom: 24,
   },
-  flowStepBar: {
-    flexDirection: 'row',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-    borderWidth: 1,
-  },
-  stepItem: {
-    flex: 1,
-    gap: 4,
-    alignItems: 'center',
-  },
-  stepNode: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  stack: {
+    gap: 12,
   },
   card: {
     gap: 10,
@@ -394,14 +567,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  mediaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+  mapWrap: {
+    borderWidth: 1,
+    overflow: 'hidden',
   },
-  mediaThumb: {
-    width: 76,
-    height: 76,
+  map: {
+    height: 220,
+  },
+  paymentBox: {
+    borderWidth: 1,
+    padding: 12,
+    alignItems: 'center',
+    gap: 4,
   },
   modalBackdrop: {
     flex: 1,

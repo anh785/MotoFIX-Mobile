@@ -18,5 +18,19 @@ export async function resolve(specifier, context, nextResolve) {
       url: pathToFileURL(withExt).href,
     };
   }
+  if (
+    (specifier.startsWith('./') || specifier.startsWith('../')) &&
+    !specifier.endsWith('.ts') &&
+    !specifier.endsWith('.tsx') &&
+    !specifier.endsWith('.mjs') &&
+    !specifier.endsWith('.js') &&
+    context.parentURL?.startsWith('file://')
+  ) {
+    const resolved = new URL(`${specifier}.ts`, context.parentURL);
+    return {
+      shortCircuit: true,
+      url: resolved.href,
+    };
+  }
   return nextResolve(specifier, context);
 }

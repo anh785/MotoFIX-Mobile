@@ -17,6 +17,8 @@ export interface MapCoordinate {
 
 export interface MotoFixMapProps {
   marker?: MapCoordinate | null;
+  secondaryMarker?: MapCoordinate | null;
+  routeCoordinates?: [number, number][] | null;
   interactiveMarker?: boolean;
   radiusKm?: number | null;
   locating?: boolean;
@@ -77,6 +79,8 @@ function getZoomForRadius(radiusKm?: number | null): number {
  */
 export function MotoFixMap({
   marker,
+  secondaryMarker,
+  routeCoordinates,
   interactiveMarker = false,
   radiusKm,
   locating = false,
@@ -87,33 +91,65 @@ export function MotoFixMap({
   const { theme } = useAppTheme();
   const cameraRef = useRef<Mapbox.Camera>(null);
   const annotationRef = useRef<Mapbox.PointAnnotation>(null);
+  const secondaryAnnotationRef = useRef<Mapbox.PointAnnotation>(null);
   const [mapError, setMapError] = useState(false);
   const [mapLoaded, setMapLoaded] = useState(false);
 
   const markerLat = marker?.latitude ?? null;
   const markerLng = marker?.longitude ?? null;
+  const secLat = secondaryMarker?.latitude ?? null;
+  const secLng = secondaryMarker?.longitude ?? null;
 
   const centerCoord: [number, number] =
     markerLat != null && markerLng != null ? [markerLng, markerLat] : DEFAULT_CENTER;
   const zoomLevel = markerLat != null && markerLng != null ? getZoomForRadius(radiusKm) : 13;
 
   useEffect(() => {
-    if (!mapLoaded || markerLat == null || markerLng == null) return;
+    if (!mapLoaded) return;
     try {
-      cameraRef.current?.setCamera({
-        centerCoordinate: [markerLng, markerLat],
-        zoomLevel: getZoomForRadius(radiusKm),
-        animationDuration: 550,
-      });
+      if (markerLat != null && markerLng != null && secLat != null && secLng != null) {
+        const minLng = Math.min(markerLng, secLng);
+        const maxLng = Math.max(markerLng, secLng);
+        const minLat = Math.min(markerLat, secLat);
+        const maxLat = Math.max(markerLat, secLat);
+        if (Math.abs(maxLng - minLng) > 0.0005 || Math.abs(maxLat - minLat) > 0.0005) {
+          cameraRef.current?.fitBounds(
+            [maxLng, maxLat],
+            [minLng, minLat],
+            [48, 48, 48, 48],
+            600,
+          );
+          return;
+        }
+      }
+      if (markerLat != null && markerLng != null) {
+        cameraRef.current?.setCamera({
+          centerCoordinate: [markerLng, markerLat],
+          zoomLevel: getZoomForRadius(radiusKm),
+          animationDuration: 550,
+        });
+      }
     } catch {
       // Ignore camera transition if map unmounted mid-animation
     }
-  }, [mapLoaded, markerLat, markerLng, radiusKm]);
+  }, [mapLoaded, markerLat, markerLng, secLat, secLng, radiusKm]);
 
   const radiusGeoJson = useMemo(() => {
     if (markerLat == null || markerLng == null || !radiusKm || radiusKm <= 0) return null;
     return createCirclePolygon({ latitude: markerLat, longitude: markerLng }, radiusKm);
   }, [markerLat, markerLng, radiusKm]);
+
+  const routeGeoJson = useMemo<GeoJSON.Feature<GeoJSON.LineString> | null>(() => {
+    if (!routeCoordinates || routeCoordinates.length < 2) return null;
+    return {
+      type: 'Feature',
+      properties: {},
+      geometry: {
+        type: 'LineString',
+        coordinates: routeCoordinates,
+      },
+    };
+  }, [routeCoordinates]);
 
   if (!env.mapboxPublicToken) {
     return (
@@ -184,6 +220,20 @@ export function MotoFixMap({
           </Mapbox.ShapeSource>
         ) : null}
 
+        {routeGeoJson ? (
+          <Mapbox.ShapeSource id="booking-route-source" shape={routeGeoJson}>
+            <Mapbox.LineLayer
+              id="booking-route-line"
+              style={{
+                lineColor: theme.colors.primary,
+                lineWidth: 4.5,
+                lineCap: 'round',
+                lineJoin: 'round',
+              }}
+            />
+          </Mapbox.ShapeSource>
+        ) : null}
+
         {markerLat != null && markerLng != null ? (
           <Mapbox.PointAnnotation
             ref={annotationRef}
@@ -214,6 +264,29 @@ export function MotoFixMap({
               ]}
             >
               <Feather name="map-pin" size={16} color={theme.colors.white} />
+            </View>
+          </Mapbox.PointAnnotation>
+        ) : null}
+
+        {secLat != null && secLng != null ? (
+          <Mapbox.PointAnnotation
+            ref={secondaryAnnotationRef}
+            id="provider-live-pin"
+            coordinate={[secLng, secLat]}
+          >
+            <View
+              onLayout={() => {
+                secondaryAnnotationRef.current?.refresh();
+              }}
+              style={[
+                styles.pinWrap,
+                {
+                  backgroundColor: theme.colors.info,
+                  borderColor: theme.colors.white,
+                },
+              ]}
+            >
+              <Feather name="navigation" size={15} color={theme.colors.white} />
             </View>
           </Mapbox.PointAnnotation>
         ) : null}

@@ -1,6 +1,16 @@
 import { httpClient } from '@/api/httpClient';
 import type { MediaType, UploadedMedia } from '@/types/media';
 
+export interface UploadProviderDocumentResponse {
+  objectPath: string;
+  mediaType: string;
+}
+
+export interface SignedDocumentUrlResponse {
+  url: string;
+  expiresInSeconds: number;
+}
+
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB (matching Backend & Web FE)
 export const MAX_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB
 export const MAX_BOOKING_MEDIA_FILES = 10;
@@ -189,5 +199,64 @@ export async function uploadMediaApi(
       : undefined,
   });
 
+  return response.data;
+}
+
+export function validateProviderDocumentAsset(file: NativeUploadFile): string | null {
+  if (typeof file.fileSize === 'number' && file.fileSize > MAX_IMAGE_BYTES) {
+    return 'Dung lượng tài liệu vượt quá giới hạn tối đa 5 MB.';
+  }
+
+  const rawType = file.type?.toLowerCase().trim();
+  const ext = extractExtension(file.name || file.uri);
+  const validMime = rawType ? ALLOWED_IMAGE_MIME.has(rawType) : false;
+  const validExt = ext ? ALLOWED_IMAGE_EXT.has(ext) : false;
+
+  if (!validMime && !validExt) {
+    return 'Tài liệu KYC chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.';
+  }
+
+  return null;
+}
+
+/**
+ * Private KYC document upload for POST /api/providers/documents (multipart field "file").
+ * Ensures matching extension and MIME type for Backend magic-byte validation.
+ */
+export async function uploadProviderDocumentApi(
+  file: NativeUploadFile,
+): Promise<UploadProviderDocumentResponse> {
+  const formData = new FormData();
+  const mimeType = normalizeAvatarMimeType(file);
+  const ext = defaultExtensionForMime(mimeType);
+  const baseName = file.name?.replace(/\.[^.]+$/, '') || `kyc_${Date.now()}`;
+  const safeName = `${baseName}.${ext}`;
+
+  formData.append('file', {
+    uri: file.uri,
+    name: safeName,
+    type: mimeType,
+  } as unknown as Blob);
+
+  const response = await httpClient.post<UploadProviderDocumentResponse>(
+    '/providers/documents',
+    formData,
+    {
+      timeout: 60_000,
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    },
+  );
+
+  return response.data;
+}
+
+export async function getProviderDocumentSignedUrlApi(
+  docType: 'id-document' | 'business-license',
+): Promise<SignedDocumentUrlResponse> {
+  const response = await httpClient.get<SignedDocumentUrlResponse>(
+    `/providers/me/documents/${docType}/signed-url`,
+  );
   return response.data;
 }

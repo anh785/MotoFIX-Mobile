@@ -3,8 +3,15 @@ import type {
   ActiveBooking,
   BookingHistoryFilter,
   BookingOfferSummary,
+  BookingProviderLocationResponse,
+  BookingRouteResponse,
+  ConfirmPaymentPayload,
   CreateBookingPayload,
+  CreateQuotePayload,
+  CreateReviewPayload,
+  QuoteResponse,
   RawSpringPage,
+  ReviewResponse,
   SearchRoundResponse,
   SpringPage,
 } from '@/types/booking';
@@ -80,5 +87,89 @@ export async function getPublicProviderProfileApi(
   providerId: string,
 ): Promise<PublicProviderProfileResponse> {
   const response = await httpClient.get<PublicProviderProfileResponse>(`/providers/${providerId}`);
+  return response.data;
+}
+
+export async function markBookingEnRouteApi(bookingId: string): Promise<ActiveBooking> {
+  const response = await httpClient.patch<ActiveBooking>(`/bookings/${bookingId}/en-route`);
+  return response.data;
+}
+
+export async function markBookingArrivedApi(bookingId: string): Promise<ActiveBooking> {
+  const response = await httpClient.patch<ActiveBooking>(`/bookings/${bookingId}/arrived`);
+  return response.data;
+}
+
+export async function completeBookingRepairApi(bookingId: string): Promise<ActiveBooking> {
+  const response = await httpClient.patch<ActiveBooking>(`/bookings/${bookingId}/complete`);
+  return response.data;
+}
+
+export async function getBookingProviderLocationApi(
+  bookingId: string,
+): Promise<BookingProviderLocationResponse> {
+  const response = await httpClient.get<BookingProviderLocationResponse>(
+    `/bookings/${bookingId}/provider-location`,
+  );
+  return response.data;
+}
+
+export async function getBookingRouteApi(bookingId: string): Promise<BookingRouteResponse> {
+  const response = await httpClient.get<BookingRouteResponse>(`/bookings/${bookingId}/route`);
+  return response.data;
+}
+
+export async function getBookingQuotesApi(bookingId: string): Promise<QuoteResponse[]> {
+  const response = await httpClient.get<QuoteResponse[]>(`/bookings/${bookingId}/quotes`);
+  return Array.isArray(response.data) ? response.data : [];
+}
+
+export async function createQuoteApi(
+  bookingId: string,
+  payload: CreateQuotePayload,
+): Promise<QuoteResponse> {
+  const response = await httpClient.post<QuoteResponse>(`/bookings/${bookingId}/quotes`, payload);
+  return response.data;
+}
+
+export async function reviseQuoteApi(
+  bookingId: string,
+  payload: CreateQuotePayload,
+): Promise<QuoteResponse> {
+  const response = await httpClient.post<QuoteResponse>(
+    `/bookings/${bookingId}/quotes/revise`,
+    payload,
+  );
+  return response.data;
+}
+
+export async function rollbackQuoteApi(bookingId: string): Promise<QuoteResponse> {
+  const response = await httpClient.post<QuoteResponse>(`/bookings/${bookingId}/quotes/rollback`);
+  return response.data;
+}
+
+export async function acceptQuoteApi(bookingId: string, quoteId: string): Promise<QuoteResponse> {
+  const response = await httpClient.post<QuoteResponse>(
+    `/bookings/${bookingId}/quotes/${quoteId}/accept`,
+  );
+  return response.data;
+}
+
+export async function confirmPaymentApi(
+  bookingId: string,
+  payload: ConfirmPaymentPayload,
+): Promise<ActiveBooking> {
+  const response = await httpClient.patch<ActiveBooking>(
+    `/bookings/${bookingId}/payment/confirm`,
+    payload,
+  );
+  return response.data;
+}
+
+export async function submitBookingReviewApi(
+  bookingId: string,
+  payload: CreateReviewPayload,
+): Promise<ReviewResponse> {
+  const response = await httpClient.post<ReviewResponse>(`/bookings/${bookingId}/review`, payload);
   return response.data;
 }

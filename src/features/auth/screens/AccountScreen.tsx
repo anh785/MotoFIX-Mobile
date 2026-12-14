@@ -15,6 +15,7 @@ import {
   StatusBadge,
   useToast,
 } from '@/components/ui';
+import { useProviderProfile } from '@/features/provider/hooks/useProviderData';
 import { useVehicles } from '@/features/vehicles/hooks/useVehicles';
 import { useAuthStore } from '@/stores/authStore';
 import { useAppTheme } from '@/theme';
@@ -101,6 +102,7 @@ export function AccountScreen({ inTabBar = false }: AccountScreenProps = {}) {
   const isAdmin = activeRole === 'ADMIN';
 
   const { data: vehicles = [] } = useVehicles(isCustomer);
+  const { data: providerProfile } = useProviderProfile(isCustomer || isProvider);
 
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -111,7 +113,11 @@ export function AccountScreen({ inTabBar = false }: AccountScreenProps = {}) {
       ? 'ĐỐI TÁC THỢ'
       : 'KHÁCH HÀNG';
 
-  const displayName = profile?.fullName || sessionUser?.fullName || 'Tài khoản MotoFix';
+  const displayName =
+    (isProvider ? providerProfile?.businessName : null) ||
+    profile?.fullName ||
+    sessionUser?.fullName ||
+    'Tài khoản MotoFix';
   const contactLine = [profile?.phone, profile?.email || sessionUser?.email]
     .filter(Boolean)
     .join(' · ');
@@ -190,7 +196,15 @@ export function AccountScreen({ inTabBar = false }: AccountScreenProps = {}) {
               <AppText variant="caption" tone="subtext" numberOfLines={2}>
                 {contactLine}
               </AppText>
-              <StatusBadge label={getRoleLabel(activeRole)} tone="primary" dot />
+              <View style={styles.badgeRow}>
+                <StatusBadge label={getRoleLabel(activeRole)} tone="primary" dot />
+                {isProvider && providerProfile && providerProfile.approvalStatus !== 'APPROVED' ? (
+                  <StatusBadge
+                    label={providerProfile.approvalStatus === 'REJECTED' ? 'Bị từ chối' : 'Chờ duyệt'}
+                    tone={providerProfile.approvalStatus === 'REJECTED' ? 'danger' : 'warning'}
+                  />
+                ) : null}
+              </View>
             </View>
             <Pressable
               onPress={openProfile}
@@ -239,6 +253,48 @@ export function AccountScreen({ inTabBar = false }: AccountScreenProps = {}) {
                 onPress={() => router.push('/customer/vehicles')}
               />
               <Divider />
+              <MenuRow
+                icon="tool"
+                title={providerProfile ? 'Hồ sơ thợ sửa xe' : 'Đăng ký làm thợ sửa xe'}
+                description={
+                  providerProfile
+                    ? providerProfile.approvalStatus === 'APPROVED'
+                      ? 'Đã duyệt · có thể chuyển sang chế độ Thợ'
+                      : providerProfile.approvalStatus === 'REJECTED'
+                        ? 'Bị từ chối · xem lý do và cập nhật hồ sơ'
+                        : 'Đang chờ Admin xét duyệt hồ sơ'
+                    : 'Gửi hồ sơ cơ sở và giấy tờ xác minh KYC'
+                }
+                onPress={() => router.push('/customer/provider-register')}
+              />
+              <Divider />
+            </>
+          ) : null}
+
+          {isProvider ? (
+            <>
+              <MenuRow
+                icon="tool"
+                title="Hồ sơ thợ sửa xe"
+                description={
+                  providerProfile
+                    ? `${providerProfile.businessName || 'Cơ sở sửa xe'} · Bán kính ${providerProfile.serviceRadiusKm ?? 5} km`
+                    : 'Thiết lập thông tin cơ sở và tài liệu KYC'
+                }
+                onPress={() => router.push('/provider/provider-profile')}
+              />
+              <Divider />
+              {providerProfile ? (
+                <>
+                  <MenuRow
+                    icon="star"
+                    title="Đánh giá khách hàng"
+                    description={`${(providerProfile.ratingAvg ?? 0).toFixed(1)} / 5.0 · ${providerProfile.ratingCount} lượt đánh giá`}
+                    onPress={() => router.push('/provider/reviews')}
+                  />
+                  <Divider />
+                </>
+              ) : null}
             </>
           ) : null}
 
@@ -351,6 +407,11 @@ const styles = StyleSheet.create({
   heroMeta: {
     flex: 1,
     gap: 5,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
   },
   editBtn: {
     width: 36,

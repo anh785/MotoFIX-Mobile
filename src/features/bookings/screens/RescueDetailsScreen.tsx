@@ -22,7 +22,7 @@ import {
   Card,
   Input,
   LoadingIndicator,
-  LoadingScreen,
+  Skeleton,
   useToast,
 } from '@/components/ui';
 import { getActiveBookingApi } from '@/features/bookings/api/bookingApi';
@@ -398,27 +398,39 @@ export function RescueDetailsScreen() {
     }
   };
 
+  const detailsHeader = (
+    <Header
+      title="Thông tin xe và sự cố"
+      subtitle="MotoFix · Khách hàng"
+      showBack
+      rightSlot={
+        <Image
+          source={require('../../../../assets/images/logo-mark.png')}
+          style={styles.headerBrandMark}
+          resizeMode="contain"
+          accessibilityLabel="MotoFix"
+        />
+      }
+    />
+  );
+
   if (checkingActive || activeBooking || !confirmedLocation) {
-    return <LoadingScreen message="Đang tải thông tin yêu cầu cứu hộ..." />;
+    return (
+      <Screen header={detailsHeader}>
+        <Card padding="md" style={{ gap: 12 }}>
+          <Skeleton width="40%" height={16} />
+          <Skeleton width="70%" height={22} />
+          <Skeleton width="100%" height={80} />
+          <Skeleton width="100%" height={120} />
+          <Skeleton width="100%" height={46} />
+        </Card>
+      </Screen>
+    );
   }
 
   return (
     <Screen
-      header={
-        <Header
-          title="Thông tin xe và sự cố"
-          subtitle="MotoFix · Khách hàng"
-          showBack
-          rightSlot={
-            <Image
-              source={require('../../../../assets/images/logo-mark.png')}
-              style={styles.headerBrandMark}
-              resizeMode="contain"
-              accessibilityLabel="MotoFix"
-            />
-          }
-        />
-      }
+      header={detailsHeader}
     >
       <View style={styles.container}>
         <View style={styles.intro}>

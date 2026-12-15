@@ -14,7 +14,7 @@ import {
 import { normalizeApiError } from '@/api/errorHandler';
 import { Header, Screen } from '@/components/layout';
 import { MotoFixMap, type MapCoordinate } from '@/components/map/MotoFixMap';
-import { AppText, Button, Card, ErrorState, LoadingScreen } from '@/components/ui';
+import { AppText, Button, Card, ErrorState, Skeleton } from '@/components/ui';
 import { useActiveBooking } from '@/features/bookings/hooks/useActiveBooking';
 import { useRescueDraftStore } from '@/features/bookings/stores/rescueDraftStore';
 import { getFocusedRescueRedirectBookingId } from '@/features/bookings/utils/navigationGuards';
@@ -415,8 +415,17 @@ export function RescueLocationScreen() {
     />
   );
 
-  if (checkingActive) {
-    return <LoadingScreen message="Đang kiểm tra đơn cứu hộ hiện tại..." />;
+  if (checkingActive || activeBooking) {
+    return (
+      <Screen header={flowHeader}>
+        <Card padding="md" style={{ gap: 12 }}>
+          <Skeleton width="35%" height={14} />
+          <Skeleton width="65%" height={24} />
+          <Skeleton width="100%" height={240} />
+          <Skeleton width="100%" height={44} />
+        </Card>
+      </Screen>
+    );
   }
 
   if (activeError) {
@@ -435,9 +444,7 @@ export function RescueLocationScreen() {
     );
   }
 
-  if (activeBooking) {
-    return <LoadingScreen message="Đang mở đơn cứu hộ hiện tại..." />;
-  }
+
 
   return (
     <Screen scroll padded keyboardAvoiding header={flowHeader}>

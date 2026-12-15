@@ -1,9 +1,9 @@
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { type ComponentProps } from 'react';
+import { useCallback, useRef, type ComponentProps } from 'react';
 import { Image, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
-import { Header, Screen } from '@/components/layout';
+import { Header, Screen, type ScreenScrollRef } from '@/components/layout';
 import {
   AppText,
   Button,
@@ -19,6 +19,7 @@ import { useRescueDraftStore } from '@/features/bookings/stores/rescueDraftStore
 import { useAuthStore } from '@/stores/authStore';
 import { useAppTheme } from '@/theme';
 import { BOOKING_STATUS_META } from '@/types/booking';
+import { useTabDoubleTapRefresh } from '@/utils/tabRefreshBus';
 
 type FeatherIconName = ComponentProps<typeof Feather>['name'];
 
@@ -88,6 +89,7 @@ export function CustomerHomeScreen() {
   const { theme } = useAppTheme();
   const { showToast } = useToast();
   const router = useRouter();
+  const scrollRef = useRef<ScreenScrollRef | null>(null);
   const sessionUser = useAuthStore((s) => s.user);
   const { data: profile } = useCurrentUserProfile();
   const setProblemDescription = useRescueDraftStore((s) => s.setProblemDescription);
@@ -126,9 +128,17 @@ export function CustomerHomeScreen() {
     router.push('/customer/rescue');
   };
 
+  const handleDoubleTapRefresh = useCallback(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+    void refetch();
+  }, [refetch]);
+
+  useTabDoubleTapRefresh('customer:index', handleDoubleTapRefresh);
+
   return (
     <Screen
       edges={['top', 'left', 'right']}
+      scrollRef={scrollRef}
       header={<Header showBrand brandTheme="customer" subtitle="KHÁCH HÀNG" />}
       scrollProps={{
         refreshControl: (

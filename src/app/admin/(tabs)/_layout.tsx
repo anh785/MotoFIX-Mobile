@@ -2,6 +2,7 @@ import { Feather } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '@/theme';
+import { emitTabRefresh, recordActiveTabTap } from '@/utils/tabRefreshBus';
 
 /**
  * Admin Bottom Tab Bar matching MotoFIX-Frontend ADMIN_NAV responsive mobile tabs:
@@ -15,6 +16,15 @@ export default function AdminTabsLayout() {
 
   return (
     <Tabs
+      screenListeners={({ navigation, route }) => ({
+        tabPress: () => {
+          if (!navigation.isFocused()) return;
+          const key = `admin:${route.name}`;
+          if (recordActiveTabTap(key)) {
+            emitTabRefresh(key);
+          }
+        },
+      })}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: theme.colors.primary,

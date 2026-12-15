@@ -409,7 +409,7 @@ export function BookingSearchingScreen({
           title="Đang tìm thợ"
           subtitle="MotoFix · Khách hàng"
           showBack
-          onBack={() => router.replace('/customer/bookings')}
+          onBack={() => (router.canGoBack() ? router.back() : router.replace('/customer/bookings'))}
           rightSlot={
             <Image
               source={require('../../../../assets/images/logo-mark.png')}
@@ -868,7 +868,7 @@ export function BookingSearchingScreen({
           )}
 
           <Pressable
-            onPress={() => router.replace('/customer/bookings')}
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/customer/bookings'))}
             accessibilityRole="button"
             style={styles.sheetFooterLink}
           >

@@ -7,13 +7,13 @@ import { Header, Screen } from '@/components/layout';
 import { MotoFixMap } from '@/components/map/MotoFixMap';
 import {
   AppText,
+  BookingFlowSkeleton,
   Button,
   Card,
   Dialog,
   ErrorState,
   Input,
-  LoadingScreen,
-  StatusBadge,
+  Skeleton,
   useToast,
 } from '@/components/ui';
 import {
@@ -37,7 +37,7 @@ import { useRescueDraftStore } from '@/features/bookings/stores/rescueDraftStore
 import { FlowChatWidget } from '@/features/chat/components/FlowChatWidget';
 import { useRealtimeNotifications } from '@/features/notifications/hooks/useRealtimeNotifications';
 import { useAppTheme } from '@/theme';
-import { BOOKING_STATUS_META, isProviderSelectedStatus, type QuoteResponse } from '@/types/booking';
+import { isProviderSelectedStatus, type QuoteResponse } from '@/types/booking';
 import {
   canCustomerCancelBooking,
   canTrackProviderLocation,
@@ -50,9 +50,10 @@ import { BookingSearchingScreen } from './BookingSearchingScreen';
 
 /**
  * Customer Booking Detail Screen (/customer/bookings/[bookingId]).
- * - Renders BookingSearchingScreen while status === 'SEARCHING'.
- * - Handles full post-selection rescue lifecycle: waiting departure, live tracking,
- *   quote approval/revision, payment waiting, completed review, and cancelled rebook.
+ * Mirrors MotoFIX-Frontend CustomerBookingPage & CustomerBookingDetailPage:
+ * - Immediate Header + Skeleton while loading (no full-screen splash).
+ * - Selected provider is inside BookingFlowHeader "Chi tiết yêu cầu" dialog (no duplicate card).
+ * - Unified .flowPanel layout for Steps 2–5, COMPLETED, and CANCELLED.
  */
 export function CustomerBookingScreen() {
   const { bookingId, chat } = useLocalSearchParams<{ bookingId: string; chat?: string }>();
@@ -95,13 +96,42 @@ export function CustomerBookingScreen() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
 
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/customer/bookings');
+    }
+  };
+
+  const customerHeader = (
+    <Header
+      title="Chi tiết đơn cứu hộ"
+      subtitle="MotoFix · Khách hàng"
+      showBack
+      onBack={handleBack}
+      rightSlot={
+        <Image
+          source={require('../../../../assets/images/logo-mark.png')}
+          style={styles.headerBrandMark}
+          resizeMode="contain"
+          accessibilityLabel="MotoFix"
+        />
+      }
+    />
+  );
+
   if (detailQuery.isLoading) {
-    return <LoadingScreen message="Đang tải thông tin yêu cầu cứu hộ..." />;
+    return (
+      <Screen header={customerHeader}>
+        <BookingFlowSkeleton />
+      </Screen>
+    );
   }
 
   if (detailQuery.isError || !booking) {
     return (
-      <Screen header={<Header title="Chi tiết đơn cứu hộ" showBack />}>
+      <Screen header={customerHeader}>
         <ErrorState
           title="Không thể tải thông tin đơn cứu hộ"
           description={
@@ -126,10 +156,6 @@ export function CustomerBookingScreen() {
     );
   }
 
-  const meta = BOOKING_STATUS_META[booking.status] ?? {
-    label: booking.status,
-    tone: 'neutral' as const,
-  };
   const canCancel = canCustomerCancelBooking(booking, quotes);
   const activeTotalAmount = booking.totalAmount ?? acceptedQuote?.totalAmount ?? null;
 
@@ -177,22 +203,7 @@ export function CustomerBookingScreen() {
 
   return (
     <Screen
-      header={
-        <Header
-          title="Chi tiết đơn cứu hộ"
-          subtitle="MotoFix · Khách hàng"
-          showBack
-          onBack={() => router.replace('/customer/bookings')}
-          rightSlot={
-            <Image
-              source={require('../../../../assets/images/logo-mark.png')}
-              style={styles.headerBrandMark}
-              resizeMode="contain"
-              accessibilityLabel="MotoFix"
-            />
-          }
-        />
-      }
+      header={customerHeader}
       overlay={
         <FlowChatWidget
           booking={booking}
@@ -222,160 +233,288 @@ export function CustomerBookingScreen() {
           providerProfile={providerProfileQuery.data}
         />
 
-        {booking.providerId && providerProfileQuery.data ? (
-          <Card padding="md" style={styles.card}>
-            <View style={styles.rowBetween}>
-              <AppText variant="label" tone="subtext">
-                THỢ ĐƯỢC CHỌN
-              </AppText>
-              <StatusBadge label={meta.label} tone={meta.tone} dot />
-            </View>
-            <AppText variant="h3">
-              {providerProfileQuery.data.businessName || 'Cơ sở sửa xe MotoFix'}
-            </AppText>
-            {providerProfileQuery.data.address ? (
-              <View style={styles.metaRow}>
-                <Feather name="map-pin" size={14} color={theme.colors.subtext} />
-                <AppText variant="caption" tone="subtext" style={styles.flex1}>
-                  {providerProfileQuery.data.address}
+        <Card padding="md" style={styles.flowPanel}>
+          {isProviderSelectedStatus(booking.status) ? (
+            <View style={styles.stack}>
+              <View style={styles.panelHeading}>
+                <AppText variant="h2" weight={theme.fontWeights.extrabold}>
+                  Đang chờ thợ xuất phát
+                </AppText>
+                <AppText variant="body" tone="subtext">
+                  Bạn đã chọn thợ thành công. Thợ đang chuẩn bị di chuyển tới điểm cứu hộ của bạn.
                 </AppText>
               </View>
-            ) : null}
-            <AppText variant="caption" tone="subtext">
-              {providerProfileQuery.data.ratingCount > 0 &&
-              providerProfileQuery.data.ratingAvg != null
-                ? `★ ${providerProfileQuery.data.ratingAvg.toFixed(1)} (${providerProfileQuery.data.ratingCount} đánh giá)`
-                : 'Chưa có đánh giá'}
-            </AppText>
-          </Card>
-        ) : null}
 
-        {isProviderSelectedStatus(booking.status) ? (
-          <Card padding="md" style={styles.card}>
-            <AppText variant="h3">Đang chờ thợ xuất phát</AppText>
-            <AppText variant="body" tone="subtext">
-              Thợ đã nhận đơn và đang chuẩn bị di chuyển tới vị trí của bạn.
-            </AppText>
-            <View
-              style={[
-                styles.mapWrap,
-                { borderColor: theme.colors.border, borderRadius: theme.radii.default },
-              ]}
-            >
-              <MotoFixMap
-                marker={{ latitude: booking.latitude, longitude: booking.longitude }}
-                style={styles.map}
+              <View
+                style={[
+                  styles.mapWrap,
+                  { borderColor: theme.colors.border, borderRadius: theme.radii.default },
+                ]}
+              >
+                <MotoFixMap
+                  marker={{ latitude: booking.latitude, longitude: booking.longitude }}
+                  style={styles.map}
+                />
+              </View>
+
+              <View
+                style={[
+                  styles.infoBanner,
+                  {
+                    backgroundColor: theme.colors.primaryLight,
+                    borderColor: theme.colors.primaryBorder,
+                    borderRadius: theme.radii.default,
+                  },
+                ]}
+              >
+                <Feather name="clock" size={16} color={theme.colors.primaryDark} />
+                <AppText variant="caption" style={[styles.flex1, { color: theme.colors.primaryDark }]}>
+                  Vị trí thợ và tuyến đường trực tiếp sẽ tự động hiển thị ngay khi thợ xác nhận bắt đầu di chuyển.
+                </AppText>
+              </View>
+            </View>
+          ) : null}
+
+          {booking.status === 'PROVIDER_EN_ROUTE' ? (
+            <View style={styles.stack}>
+              <View style={styles.panelHeading}>
+                <AppText variant="h2" weight={theme.fontWeights.extrabold}>
+                  Thợ đang trên đường đến
+                </AppText>
+                <AppText variant="body" tone="subtext">
+                  Theo dõi vị trí thực tế của thợ và lộ trình dự kiến đến điểm cứu hộ.
+                </AppText>
+              </View>
+
+              <BookingTrackingPanel
+                customerCoord={{ latitude: booking.latitude, longitude: booking.longitude }}
+                providerLocation={locationQuery.data}
+                isLocationStale={locationQuery.isLocationStale}
+                locationLoading={locationQuery.isFetching}
+                locationError={locationQuery.error}
+                onRefreshLocation={() => {
+                  void locationQuery.refetch();
+                }}
+                routeData={routeQuery.data}
+                routeLoading={routeQuery.isFetching}
+                routeError={routeQuery.error}
+                cooldownSecondsLeft={routeQuery.cooldownSecondsLeft}
+                rateLimitNotice={routeQuery.rateLimitNotice}
+                onRefreshRoute={() => {
+                  void routeQuery.refreshRoute();
+                }}
+                title="Theo dõi trực tiếp"
               />
             </View>
-          </Card>
-        ) : null}
+          ) : null}
 
-        {booking.status === 'PROVIDER_EN_ROUTE' ? (
-          <BookingTrackingPanel
-            customerCoord={{ latitude: booking.latitude, longitude: booking.longitude }}
-            providerLocation={locationQuery.data}
-            isLocationStale={locationQuery.isLocationStale}
-            locationLoading={locationQuery.isFetching}
-            locationError={locationQuery.error}
-            onRefreshLocation={() => {
-              void locationQuery.refetch();
-            }}
-            routeData={routeQuery.data}
-            routeLoading={routeQuery.isFetching}
-            routeError={routeQuery.error}
-            cooldownSecondsLeft={routeQuery.cooldownSecondsLeft}
-            rateLimitNotice={routeQuery.rateLimitNotice}
-            onRefreshRoute={() => {
-              void routeQuery.refreshRoute();
-            }}
-            title="Thợ đang trên đường đến"
-          />
-        ) : null}
+          {booking.status === 'INSPECTING' || booking.status === 'AWAITING_QUOTE_APPROVAL' ? (
+            <View style={styles.stack}>
+              <View style={styles.panelHeading}>
+                <AppText variant="h2" weight={theme.fontWeights.extrabold}>
+                  Thợ đang kiểm tra xe
+                </AppText>
+                <AppText variant="body" tone="subtext">
+                  Sau khi kiểm tra, thợ sẽ gửi chẩn đoán và báo giá chính thức để bạn duyệt.
+                </AppText>
+              </View>
 
-        {booking.status === 'INSPECTING' || booking.status === 'AWAITING_QUOTE_APPROVAL' ? (
-          <View style={styles.stack}>
-            <Card padding="md" style={styles.card}>
-              <AppText variant="h3">Thợ đang kiểm tra xe</AppText>
-              <AppText variant="body" tone="subtext">
-                {pendingQuote
-                  ? 'Thợ đã gửi báo giá chi tiết. Vui lòng kiểm tra và chấp nhận báo giá để bắt đầu sửa chữa.'
-                  : 'Đang đợi thợ khám xe và lập báo giá chi tiết.'}
-              </AppText>
-            </Card>
+              {quotesQuery.isLoading ? (
+                <Skeleton height={180} />
+              ) : quotesQuery.isError ? (
+                <ErrorState
+                  title="Không thể tải báo giá"
+                  description={normalizeApiError(quotesQuery.error).message}
+                  onRetry={() => {
+                    void quotesQuery.refetch();
+                  }}
+                />
+              ) : pendingQuote ? (
+                <QuoteCard
+                  quote={pendingQuote}
+                  footerAction={
+                    <Button
+                      title={`Chấp nhận báo giá v${pendingQuote.version}`}
+                      leftIcon={<Feather name="check" size={16} color={theme.colors.white} />}
+                      loading={acceptQuote.isPending}
+                      onPress={() => setQuoteToAccept(pendingQuote)}
+                      fullWidth
+                    />
+                  }
+                />
+              ) : (
+                <View
+                  style={[
+                    styles.quietBox,
+                    {
+                      borderColor: theme.colors.border,
+                      backgroundColor: theme.colors.gray,
+                      borderRadius: theme.radii.default,
+                    },
+                  ]}
+                >
+                  <Feather name="clock" size={30} color={theme.colors.primary} />
+                  <AppText variant="h3" align="center">
+                    Đang đợi thợ khám xe
+                  </AppText>
+                  <AppText variant="body" tone="subtext" align="center">
+                    Báo giá chi tiết từng hạng mục sẽ tự động xuất hiện tại đây ngay khi thợ gửi.
+                  </AppText>
+                </View>
+              )}
 
-            {pendingQuote ? (
-              <QuoteCard
-                quote={pendingQuote}
-                footerAction={
-                  <Button
-                    title={`Chấp nhận báo giá v${pendingQuote.version}`}
-                    onPress={() => setQuoteToAccept(pendingQuote)}
-                    fullWidth
-                  />
-                }
-              />
-            ) : null}
+              {quotes.length > 0 ? (
+                <Button
+                  title={`Xem lịch sử báo giá (${quotes.length})`}
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
+                  onPress={() => setQuoteHistoryOpen(true)}
+                  fullWidth
+                />
+              ) : null}
+            </View>
+          ) : null}
 
-            {quotes.length > 0 ? (
-              <Button
-                title={`Xem lịch sử báo giá (${quotes.length})`}
-                variant="secondary"
-                size="sm"
-                leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
-                onPress={() => setQuoteHistoryOpen(true)}
-                fullWidth
-              />
-            ) : null}
-          </View>
-        ) : null}
+          {booking.status === 'IN_PROGRESS' ? (
+            <View style={styles.stack}>
+              <View style={styles.panelHeading}>
+                <AppText variant="h2" weight={theme.fontWeights.extrabold}>
+                  Đang tiến hành sửa chữa
+                </AppText>
+                <AppText variant="body" tone="subtext">
+                  Theo dõi báo giá đang áp dụng và các điều chỉnh phát sinh (nếu có).
+                </AppText>
+              </View>
 
-        {booking.status === 'IN_PROGRESS' ? (
-          <View style={styles.stack}>
-            <Card padding="md" style={styles.card}>
-              <AppText variant="h3">Đang tiến hành sửa chữa</AppText>
-              <AppText variant="body" tone="subtext">
-                {pendingQuote
-                  ? 'Thợ vừa gửi bản điều chỉnh báo giá. Vui lòng xem xét và xác nhận.'
-                  : 'Thợ đang sửa chữa theo báo giá bạn đã phê duyệt.'}
-              </AppText>
-            </Card>
+              {quotesQuery.isLoading ? (
+                <Skeleton height={180} />
+              ) : quotesQuery.isError ? (
+                <ErrorState
+                  title="Không thể tải thông tin báo giá"
+                  description={normalizeApiError(quotesQuery.error).message}
+                  onRetry={() => {
+                    void quotesQuery.refetch();
+                  }}
+                />
+              ) : (
+                <>
+                  {pendingQuote ? (
+                    <>
+                      <View
+                        style={[
+                          styles.attentionBanner,
+                          {
+                            backgroundColor: theme.colors.warningLight,
+                            borderColor: theme.colors.warningBorder,
+                            borderRadius: theme.radii.default,
+                          },
+                        ]}
+                      >
+                        <Feather name="info" size={16} color={theme.colors.warningText} />
+                        <AppText
+                          variant="caption"
+                          style={[styles.flex1, { color: theme.colors.warningText }]}
+                        >
+                          Thợ vừa gửi báo giá điều chỉnh{' '}
+                          <AppText
+                            variant="caption"
+                            weight={theme.fontWeights.bold}
+                            style={{ color: theme.colors.warningText }}
+                          >
+                            v{pendingQuote.version}
+                          </AppText>
+                          . Bản đã duyệt v{acceptedQuote?.version ?? 1} vẫn có hiệu lực cho đến khi
+                          bạn chấp nhận bản mới (hoặc hủy đơn nếu không đồng ý phát sinh).
+                        </AppText>
+                      </View>
 
-            {pendingQuote ? (
-              <QuoteCard
-                quote={pendingQuote}
-                title={`Báo giá điều chỉnh v${pendingQuote.version}`}
-                comparedAcceptedQuote={acceptedQuote}
-                footerAction={
-                  <Button
-                    title={`Chấp nhận báo giá v${pendingQuote.version}`}
-                    onPress={() => setQuoteToAccept(pendingQuote)}
-                    fullWidth
-                  />
-                }
-              />
-            ) : null}
+                      <QuoteCard
+                        quote={pendingQuote}
+                        comparedAcceptedQuote={acceptedQuote}
+                        footerAction={
+                          <Button
+                            title={`Chấp nhận báo giá v${pendingQuote.version}`}
+                            leftIcon={<Feather name="check" size={16} color={theme.colors.white} />}
+                            loading={acceptQuote.isPending}
+                            onPress={() => setQuoteToAccept(pendingQuote)}
+                            fullWidth
+                          />
+                        }
+                      />
+                    </>
+                  ) : null}
 
-            {acceptedQuote ? (
-              <QuoteCard quote={acceptedQuote} title={`Báo giá đã duyệt v${acceptedQuote.version}`} />
-            ) : null}
+                  {acceptedQuote ? (
+                    <>
+                      {pendingQuote ? (
+                        <AppText variant="bodyMedium" weight={theme.fontWeights.bold}>
+                          Báo giá đang áp dụng hiện tại
+                        </AppText>
+                      ) : null}
+                      <QuoteCard quote={acceptedQuote} />
+                    </>
+                  ) : null}
 
-            {quotes.length > 0 ? (
-              <Button
-                title={`Xem lịch sử báo giá (${quotes.length})`}
-                variant="secondary"
-                size="sm"
-                leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
-                onPress={() => setQuoteHistoryOpen(true)}
-                fullWidth
-              />
-            ) : null}
-          </View>
-        ) : null}
+                  {quotes.length > 0 ? (
+                    <Button
+                      title={`Xem lịch sử báo giá (${quotes.length})`}
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
+                      onPress={() => setQuoteHistoryOpen(true)}
+                      fullWidth
+                    />
+                  ) : null}
+                </>
+              )}
+            </View>
+          ) : null}
 
-        {booking.status === 'WAITING_PAYMENT' ? (
-          <View style={styles.stack}>
-            <Card padding="md" style={styles.card}>
-              <AppText variant="h3">Thợ đã sửa xong – Chờ thanh toán</AppText>
+          {booking.status === 'WAITING_PAYMENT' ? (
+            <View style={styles.stack}>
+              <View style={styles.panelHeading}>
+                <AppText variant="h2" weight={theme.fontWeights.extrabold}>
+                  Thợ đã sửa xong – Chờ thanh toán
+                </AppText>
+                <AppText variant="body" tone="subtext">
+                  Vui lòng kiểm tra xe và thanh toán trực tiếp cho thợ theo báo giá đã duyệt.
+                </AppText>
+              </View>
+
+              {acceptedQuote && acceptedQuote.items.length > 0 ? (
+                <View
+                  style={[
+                    styles.paidItemsBox,
+                    {
+                      borderTopColor: theme.colors.border,
+                      borderBottomColor: theme.colors.border,
+                    },
+                  ]}
+                >
+                  {acceptedQuote.items.map((item, idx) => (
+                    <View
+                      key={item.id || `${item.name}_${idx}`}
+                      style={[
+                        styles.paidItemRow,
+                        idx < acceptedQuote.items.length - 1 && {
+                          borderBottomWidth: 1,
+                          borderBottomColor: theme.colors.borderSubtle,
+                        },
+                      ]}
+                    >
+                      <Feather name="check-circle" size={16} color={theme.colors.success} />
+                      <AppText variant="body" style={styles.flex1}>
+                        {item.name} (SL {item.quantity})
+                      </AppText>
+                      <AppText variant="bodyMedium" weight={theme.fontWeights.bold}>
+                        {formatVnd(item.amount)}
+                      </AppText>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+
               <View
                 style={[
                   styles.paymentBox,
@@ -386,35 +525,42 @@ export function CustomerBookingScreen() {
                   },
                 ]}
               >
-                <AppText variant="caption" tone="primaryDark">
-                  Tổng chi phí cần thanh toán
+                <AppText
+                  variant="caption"
+                  weight={theme.fontWeights.bold}
+                  style={{ color: theme.colors.primaryDark }}
+                >
+                  SỐ TIỀN CẦN THANH TOÁN
                 </AppText>
-                <AppText variant="hero" tone="primary">
-                  {formatVnd(activeTotalAmount)}
+                <AppText
+                  variant="hero"
+                  weight={theme.fontWeights.extrabold}
+                  style={{ color: theme.colors.primaryDark }}
+                >
+                  {activeTotalAmount != null ? formatVnd(activeTotalAmount) : '—'}
+                </AppText>
+                <AppText variant="caption" tone="subtext">
+                  Tiền mặt hoặc chuyển khoản trực tiếp cho thợ sửa xe. Đang chờ thợ xác nhận đã nhận tiền để hoàn tất đơn.
                 </AppText>
               </View>
-              <AppText variant="body" tone="subtext">
-                Vui lòng thanh toán trực tiếp cho thợ bằng Tiền mặt hoặc Chuyển khoản và đợi thợ xác nhận đã nhận tiền để hoàn tất đơn.
-              </AppText>
-            </Card>
 
-            {acceptedQuote ? <QuoteCard quote={acceptedQuote} /> : null}
-            {quotes.length > 0 ? (
-              <Button
-                title={`Xem lịch sử báo giá (${quotes.length})`}
-                variant="secondary"
-                size="sm"
-                leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
-                onPress={() => setQuoteHistoryOpen(true)}
-                fullWidth
-              />
-            ) : null}
-          </View>
-        ) : null}
+              {quotesQuery.isLoading ? (
+                <Skeleton height={120} />
+              ) : quotes.length > 0 ? (
+                <Button
+                  title={`Xem lịch sử báo giá (${quotes.length})`}
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
+                  onPress={() => setQuoteHistoryOpen(true)}
+                  fullWidth
+                />
+              ) : null}
+            </View>
+          ) : null}
 
-        {booking.status === 'COMPLETED' ? (
-          <View style={styles.stack}>
-            <Card padding="md" style={styles.doneStateCard}>
+          {booking.status === 'COMPLETED' ? (
+            <View style={styles.doneStateWrap}>
               <View
                 style={[
                   styles.doneCircle,
@@ -475,77 +621,84 @@ export function CustomerBookingScreen() {
                   fullWidth
                 />
               ) : null}
-            </Card>
 
-            <ReviewBlock booking={booking} />
+              <ReviewBlock booking={booking} />
 
-            {quotes.length > 0 ? (
+              {quotes.length > 0 ? (
+                <Button
+                  title={`Xem lịch sử báo giá (${quotes.length})`}
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
+                  onPress={() => setQuoteHistoryOpen(true)}
+                  fullWidth
+                />
+              ) : null}
+
               <Button
-                title={`Xem lịch sử báo giá (${quotes.length})`}
-                variant="secondary"
-                size="sm"
-                leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
-                onPress={() => setQuoteHistoryOpen(true)}
+                title="Tạo yêu cầu mới"
+                onPress={() => router.replace('/customer/rescue')}
                 fullWidth
               />
-            ) : null}
-
-            <Button
-              title="Tạo yêu cầu mới"
-              onPress={() => router.replace('/customer/rescue')}
-              fullWidth
-            />
-          </View>
-        ) : null}
-
-        {booking.status === 'CANCELLED' ? (
-          <View style={styles.stack}>
-            <View
-              style={[
-                styles.quietBox,
-                {
-                  borderColor: theme.colors.border,
-                  backgroundColor: theme.colors.white,
-                  borderRadius: theme.radii.md,
-                },
-              ]}
-            >
-              <Feather name="x-circle" size={32} color={theme.colors.error} />
-              <AppText variant="h3" tone="error" align="center">
-                Đơn cứu hộ này đã được hủy
-              </AppText>
-              <AppText variant="body" tone="subtext" align="center">
-                Yêu cầu cứu hộ đã kết thúc. Bạn có thể đặt lại đơn mới với thông tin vị trí và phương tiện của đơn này.
-              </AppText>
-              <Button title="Đặt lại đơn" onPress={handleRebook} fullWidth />
             </View>
-            {quotes.length > 0 ? (
+          ) : null}
+
+          {booking.status === 'CANCELLED' ? (
+            <View style={styles.stack}>
+              <View
+                style={[
+                  styles.quietBox,
+                  {
+                    borderColor: theme.colors.border,
+                    backgroundColor: theme.colors.gray,
+                    borderRadius: theme.radii.default,
+                  },
+                ]}
+              >
+                <Feather name="x-circle" size={32} color={theme.colors.error} />
+                <AppText variant="h3" tone="error" align="center">
+                  Đơn cứu hộ này đã được hủy
+                </AppText>
+                <AppText variant="body" tone="subtext" align="center">
+                  Yêu cầu cứu hộ đã kết thúc. Bạn có thể đặt lại đơn mới với thông tin vị trí và phương tiện của đơn này.
+                </AppText>
+                <Button title="Đặt lại đơn" onPress={handleRebook} fullWidth />
+              </View>
+              {quotes.length > 0 ? (
+                <Button
+                  title={`Xem lịch sử báo giá (${quotes.length})`}
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
+                  onPress={() => setQuoteHistoryOpen(true)}
+                  fullWidth
+                />
+              ) : null}
+              {acceptedQuote ? <QuoteCard quote={acceptedQuote} /> : null}
+            </View>
+          ) : null}
+
+          {canCancel ? (
+            <View style={[styles.cancelZone, { borderTopColor: theme.colors.border }]}>
+              <AppText variant="caption" tone="subtext">
+                {booking.status === 'IN_PROGRESS'
+                  ? 'Bạn có quyền hủy đơn khi đang thương lượng báo giá phát sinh chờ duyệt.'
+                  : 'Bạn có thể hủy yêu cầu nếu không còn nhu cầu cứu hộ.'}
+              </AppText>
               <Button
-                title={`Xem lịch sử báo giá (${quotes.length})`}
-                variant="secondary"
-                size="sm"
-                leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
-                onPress={() => setQuoteHistoryOpen(true)}
+                title="Hủy đơn cứu hộ"
+                variant="danger"
+                onPress={() => setCancelOpen(true)}
                 fullWidth
               />
-            ) : null}
-            {acceptedQuote ? <QuoteCard quote={acceptedQuote} /> : null}
-          </View>
-        ) : null}
-
-        {canCancel ? (
-          <Button
-            title="Hủy đơn cứu hộ"
-            variant="danger"
-            onPress={() => setCancelOpen(true)}
-            fullWidth
-          />
-        ) : null}
+            </View>
+          ) : null}
+        </Card>
 
         <Button
-          title="Về danh sách đơn của tôi"
+          title="Về Đơn của tôi"
           variant="secondary"
-          onPress={() => router.replace('/customer/bookings')}
+          onPress={handleBack}
           fullWidth
         />
       </View>
@@ -649,11 +802,34 @@ const styles = StyleSheet.create({
   },
   container: {
     gap: 14,
-    paddingBottom: 92,
+    paddingBottom: 112,
   },
-  doneStateCard: {
+  flowPanel: {
+    gap: 16,
+  },
+  panelHeading: {
+    gap: 4,
+  },
+  infoBanner: {
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  attentionBanner: {
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  doneStateWrap: {
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
+    width: '100%',
   },
   doneCircle: {
     width: 68,
@@ -671,26 +847,34 @@ const styles = StyleSheet.create({
   quietBox: {
     borderWidth: 1.5,
     borderStyle: 'dashed',
-    padding: 16,
+    padding: 20,
     alignItems: 'center',
     gap: 10,
   },
+  paidItemsBox: {
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+  },
+  paidItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 2,
+  },
+  cancelZone: {
+    borderTopWidth: 1,
+    paddingTop: 12,
+    gap: 8,
+  },
   stack: {
     gap: 12,
-  },
-  card: {
-    gap: 10,
   },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
   },
   mapWrap: {
     borderWidth: 1,
@@ -701,9 +885,8 @@ const styles = StyleSheet.create({
   },
   paymentBox: {
     borderWidth: 1,
-    padding: 12,
-    alignItems: 'center',
-    gap: 4,
+    padding: 14,
+    gap: 6,
   },
   modalBackdrop: {
     flex: 1,

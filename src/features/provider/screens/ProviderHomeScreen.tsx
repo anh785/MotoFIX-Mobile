@@ -1,9 +1,9 @@
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, RefreshControl, StyleSheet, Switch, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
-import { Header, Screen } from '@/components/layout';
+import { Header, Screen, type ScreenScrollRef } from '@/components/layout';
 import {
   AppText,
   Avatar,
@@ -12,6 +12,7 @@ import {
   EmptyState,
   ErrorState,
   LoadingIndicator,
+  Skeleton,
   StatusBadge,
   useToast,
 } from '@/components/ui';
@@ -26,6 +27,7 @@ import {
   formatVnd,
   parseBackendDateTime,
 } from '@/utils/formatters';
+import { useTabDoubleTapRefresh } from '@/utils/tabRefreshBus';
 import {
   isNonTerminalActiveBooking,
   useAcceptedOffers,
@@ -121,16 +123,26 @@ export function ProviderHomeScreen() {
     }
   };
 
-  const handleRefreshAll = () => {
+  const scrollRef = useRef<ScreenScrollRef | null>(null);
+
+  const handleRefreshAll = useCallback(() => {
     void profileQuery.refetch();
     void activeBookingQuery.refetch();
     void incomingQuery.refetch();
     void acceptedQuery.refetch();
-  };
+  }, [profileQuery, activeBookingQuery, incomingQuery, acceptedQuery]);
+
+  const handleDoubleTapRefresh = useCallback(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+    handleRefreshAll();
+  }, [handleRefreshAll]);
+
+  useTabDoubleTapRefresh('provider:index', handleDoubleTapRefresh);
 
   return (
     <Screen
       edges={['top', 'left', 'right']}
+      scrollRef={scrollRef}
       header={<Header showBrand brandTheme="provider" subtitle="ĐỐI TÁC THỢ" />}
       scrollProps={{
         refreshControl: (
@@ -156,8 +168,10 @@ export function ProviderHomeScreen() {
         </View>
 
         {profileQuery.isLoading ? (
-          <Card padding="md">
-            <LoadingIndicator message="Đang tải hồ sơ đối tác thợ..." />
+          <Card padding="md" style={{ gap: 12 }}>
+            <Skeleton width="55%" height={22} />
+            <Skeleton width="100%" height={80} />
+            <Skeleton width="100%" height={44} />
           </Card>
         ) : profileQuery.isError ? (
           <Card padding="md">

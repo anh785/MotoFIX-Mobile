@@ -1,9 +1,9 @@
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useState, type ComponentProps } from 'react';
+import { useCallback, useRef, useState, type ComponentProps } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
-import { Header, Screen } from '@/components/layout';
+import { Header, Screen, type ScreenScrollRef } from '@/components/layout';
 import {
   AppText,
   Avatar,
@@ -20,6 +20,7 @@ import { useVehicles } from '@/features/vehicles/hooks/useVehicles';
 import { useAuthStore } from '@/stores/authStore';
 import { useAppTheme } from '@/theme';
 import { getRoleLabel, resolveActiveRole } from '@/utils/roles';
+import { useTabDoubleTapRefresh } from '@/utils/tabRefreshBus';
 import { RoleSwitchCard } from '../components/RoleSwitchCard';
 import { useCurrentUserProfile } from '../hooks/useCurrentUserProfile';
 import { performLogout } from '../services/sessionManager';
@@ -93,6 +94,7 @@ export function AccountScreen({ inTabBar = false }: AccountScreenProps = {}) {
   const { theme, themeName } = useAppTheme();
   const { showToast } = useToast();
   const router = useRouter();
+  const scrollRef = useRef<ScreenScrollRef | null>(null);
   const sessionUser = useAuthStore((state) => state.user);
   const { data: profile, isLoading, isError, error, refetch } = useCurrentUserProfile();
 
@@ -159,9 +161,17 @@ export function AccountScreen({ inTabBar = false }: AccountScreenProps = {}) {
     }
   };
 
+  const accountTabKey = inTabBar && activeRole ? `${activeRole.toLowerCase()}:account` : null;
+  const handleDoubleTapRefresh = useCallback(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+    void refetch();
+  }, [refetch]);
+  useTabDoubleTapRefresh(accountTabKey, handleDoubleTapRefresh);
+
   return (
     <Screen
       edges={inTabBar ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']}
+      scrollRef={scrollRef}
       header={<Header showBrand brandTheme={themeName} subtitle={workspaceSubtitle} />}
     >
       <View style={styles.container}>

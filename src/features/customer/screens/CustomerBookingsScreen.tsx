@@ -1,20 +1,21 @@
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useCallback, useRef } from 'react';
 import { Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
-import { Header, Screen } from '@/components/layout';
+import { Header, Screen, type ScreenScrollRef } from '@/components/layout';
 import {
   AppText,
   Button,
   Card,
   EmptyState,
   ErrorState,
-  LoadingIndicator,
+  Skeleton,
   StatusBadge,
 } from '@/components/ui';
 import { useActiveBooking, useActiveBookingSync } from '@/features/bookings/hooks/useActiveBooking';
 import { useCustomerBookingHistory } from '@/features/bookings/hooks/useBookingFlow';
+import { useListViewStateStore } from '@/stores/listViewStateStore';
 import { useAppTheme } from '@/theme';
 import {
   BOOKING_STATUS_META,
@@ -28,8 +29,7 @@ import {
   formatVnd,
   getReviewEligibility,
 } from '@/utils/formatters';
-
-type TabKey = 'active' | 'history';
+import { useTabDoubleTapRefresh } from '@/utils/tabRefreshBus';
 
 const HISTORY_FILTERS: { key: BookingHistoryFilter; label: string }[] = [
   { key: 'ALL', label: 'Tất cả' },
@@ -177,10 +177,12 @@ function HistoryBookingCard({
 export function CustomerBookingsScreen() {
   const { theme } = useAppTheme();
   const router = useRouter();
+  const scrollRef = useRef<ScreenScrollRef | null>(null);
 
-  const [tab, setTab] = useState<TabKey>('active');
-  const [filter, setFilter] = useState<BookingHistoryFilter>('ALL');
-  const [page, setPage] = useState(0);
+  const tab = useListViewStateStore((s) => s.customerBookings.tab);
+  const filter = useListViewStateStore((s) => s.customerBookings.filter);
+  const page = useListViewStateStore((s) => s.customerBookings.page);
+  const setBookingsState = useListViewStateStore((s) => s.setCustomerBookingsState);
 
   const activeQuery = useActiveBooking(true);
   useActiveBookingSync();
@@ -211,14 +213,21 @@ export function CustomerBookingsScreen() {
       ? activeQuery.isFetching && !activeQuery.isLoading
       : historyQuery.isFetching && !historyQuery.isLoading;
 
-  const handleRefresh = () => {
+  const handleRefresh = useCallback(() => {
     if (tab === 'active') {
       void activeQuery.refetch();
     } else {
       void historyQuery.refetch();
     }
     void historyTotalQuery.refetch();
-  };
+  }, [tab, activeQuery, historyQuery, historyTotalQuery]);
+
+  const handleDoubleTapRefresh = useCallback(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+    handleRefresh();
+  }, [handleRefresh]);
+
+  useTabDoubleTapRefresh('customer:bookings', handleDoubleTapRefresh);
 
   const historyItems = historyQuery.data?.content ?? [];
   const totalElements = historyQuery.data?.totalElements ?? 0;
@@ -228,6 +237,7 @@ export function CustomerBookingsScreen() {
   return (
     <Screen
       edges={['top', 'left', 'right']}
+      scrollRef={scrollRef}
       header={<Header showBrand brandTheme="customer" subtitle="KHÁCH HÀNG" />}
       scrollProps={{
         refreshControl: (
@@ -253,7 +263,7 @@ export function CustomerBookingsScreen() {
         {/* Underline Compact Tabs (mirrors FE .compactTabs) */}
         <View style={[styles.compactTabs, { borderBottomColor: theme.colors.border }]}>
           <Pressable
-            onPress={() => setTab('active')}
+            onPress={() => setBookingsState({ tab: 'active' })}
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === 'active' }}
             style={[
@@ -289,7 +299,7 @@ export function CustomerBookingsScreen() {
           </Pressable>
 
           <Pressable
-            onPress={() => setTab('history')}
+            onPress={() => setBookingsState({ tab: 'history' })}
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === 'history' }}
             style={[
@@ -328,8 +338,11 @@ export function CustomerBookingsScreen() {
         {/* Active Tab Content */}
         {tab === 'active' ? (
           activeQuery.isLoading ? (
-            <Card padding="md">
-              <LoadingIndicator message="Đang tải đơn đang xử lý..." />
+            <Card padding="md" style={{ gap: 12 }}>
+              <Skeleton width="45%" height={18} />
+              <Skeleton width="75%" height={24} />
+              <Skeleton width="100%" height={90} />
+              <Skeleton width="100%" height={44} />
             </Card>
           ) : activeQuery.isError ? (
             <Card padding="md">
@@ -491,8 +504,7 @@ export function CustomerBookingsScreen() {
                     <Pressable
                       key={item.key}
                       onPress={() => {
-                        setFilter(item.key);
-                        setPage(0);
+                        setBookingsState({ filter: item.key, page: 0 });
                       }}
                       accessibilityRole="button"
                       accessibilityState={{ selected }}
@@ -528,9 +540,10 @@ export function CustomerBookingsScreen() {
             </View>
 
             {historyQuery.isLoading ? (
-              <Card padding="md">
-                <LoadingIndicator message="Đang tải lịch sử đơn cứu hộ..." />
-              </Card>
+              <View style={styles.historyList}>
+                <Skeleton height={150} />
+                <Skeleton height={150} />
+              </View>
             ) : historyQuery.isError ? (
               <Card padding="md">
                 <ErrorState
@@ -576,14 +589,14 @@ export function CustomerBookingsScreen() {
                         variant="secondary"
                         size="sm"
                         disabled={currentPage <= 0 || historyQuery.isFetching}
-                        onPress={() => setPage((p) => Math.max(0, p - 1))}
+                        onPress={() => setBookingsState({ page: Math.max(0, page - 1) })}
                       />
                       <Button
                         title="Trang sau"
                         variant="secondary"
                         size="sm"
                         disabled={currentPage + 1 >= totalPages || historyQuery.isFetching}
-                        onPress={() => setPage((p) => p + 1)}
+                        onPress={() => setBookingsState({ page: page + 1 })}
                       />
                     </View>
                   </View>

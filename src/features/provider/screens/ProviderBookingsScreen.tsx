@@ -1,19 +1,20 @@
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useCallback, useRef } from 'react';
 import { Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
-import { Header, Screen } from '@/components/layout';
+import { Header, Screen, type ScreenScrollRef } from '@/components/layout';
 import {
   AppText,
   Button,
   Card,
   EmptyState,
   ErrorState,
-  LoadingIndicator,
+  Skeleton,
   StatusBadge,
 } from '@/components/ui';
 import { useActiveBooking } from '@/features/bookings/hooks/useActiveBooking';
+import { useListViewStateStore } from '@/stores/listViewStateStore';
 import { useAppTheme } from '@/theme';
 import {
   BOOKING_STATUS_META,
@@ -27,13 +28,12 @@ import {
   formatShortBookingCode,
   formatVnd,
 } from '@/utils/formatters';
+import { useTabDoubleTapRefresh } from '@/utils/tabRefreshBus';
 import {
   isNonTerminalActiveBooking,
   useAcceptedOffers,
   useProviderBookingHistory,
 } from '../hooks/useProviderData';
-
-type TabKey = 'active' | 'history';
 
 const HISTORY_FILTERS: { key: BookingHistoryFilter; label: string }[] = [
   { key: 'ALL', label: 'Tất cả' },
@@ -128,10 +128,12 @@ function ProviderHistoryCard({
 export function ProviderBookingsScreen() {
   const { theme } = useAppTheme();
   const router = useRouter();
+  const scrollRef = useRef<ScreenScrollRef | null>(null);
 
-  const [tab, setTab] = useState<TabKey>('active');
-  const [historyFilter, setHistoryFilter] = useState<BookingHistoryFilter>('ALL');
-  const [page, setPage] = useState(0);
+  const tab = useListViewStateStore((s) => s.providerBookings.tab);
+  const historyFilter = useListViewStateStore((s) => s.providerBookings.filter);
+  const page = useListViewStateStore((s) => s.providerBookings.page);
+  const setProviderBookingsState = useListViewStateStore((s) => s.setProviderBookingsState);
 
   const activeQuery = useActiveBooking();
   const acceptedQuery = useAcceptedOffers();
@@ -145,18 +147,28 @@ export function ProviderBookingsScreen() {
   const historyList = historyData?.content ?? [];
   const historyCount = countQuery.data?.totalElements ?? 0;
 
-  const handleRefresh = () => {
+  const handleRefresh = useCallback(() => {
     void activeQuery.refetch();
     void acceptedQuery.refetch();
     void countQuery.refetch();
     if (tab === 'history') {
       void historyQuery.refetch();
     }
-  };
+  }, [tab, activeQuery, acceptedQuery, countQuery, historyQuery]);
+
+  const handleDoubleTapRefresh = useCallback(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+    handleRefresh();
+  }, [handleRefresh]);
+
+  useTabDoubleTapRefresh('provider:bookings', handleDoubleTapRefresh);
+
+  const activeCount = hasActiveJob ? 1 : acceptedOffers.length;
 
   return (
     <Screen
       edges={['top', 'left', 'right']}
+      scrollRef={scrollRef}
       header={<Header showBrand brandTheme="provider" subtitle="ĐỐI TÁC THỢ" />}
       scrollProps={{
         refreshControl: (
@@ -183,7 +195,9 @@ export function ProviderBookingsScreen() {
 
         <View style={[styles.tabBar, { borderBottomColor: theme.colors.border }]}>
           <Pressable
-            onPress={() => setTab('active')}
+            onPress={() => setProviderBookingsState({ tab: 'active' })}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === 'active' }}
             style={[
               styles.tabBtn,
               tab === 'active' && { borderBottomColor: theme.colors.primary },
@@ -191,15 +205,37 @@ export function ProviderBookingsScreen() {
           >
             <AppText
               variant="bodyMedium"
-              weight={tab === 'active' ? theme.fontWeights.bold : theme.fontWeights.semibold}
+              weight={tab === 'active' ? theme.fontWeights.extrabold : theme.fontWeights.semibold}
               style={{ color: tab === 'active' ? theme.colors.primary : theme.colors.subtext }}
             >
               Đang xử lý
             </AppText>
+            {activeCount > 0 ? (
+              <View
+                style={[
+                  styles.countPill,
+                  {
+                    backgroundColor:
+                      tab === 'active' ? theme.colors.primaryLight : theme.colors.gray,
+                    borderRadius: theme.radii.full,
+                  },
+                ]}
+              >
+                <AppText
+                  variant="caption"
+                  weight={theme.fontWeights.bold}
+                  style={{ color: tab === 'active' ? theme.colors.primary : theme.colors.subtext }}
+                >
+                  {activeCount}
+                </AppText>
+              </View>
+            ) : null}
           </Pressable>
 
           <Pressable
-            onPress={() => setTab('history')}
+            onPress={() => setProviderBookingsState({ tab: 'history' })}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === 'history' }}
             style={[
               styles.tabBtn,
               tab === 'history' && { borderBottomColor: theme.colors.primary },
@@ -207,7 +243,7 @@ export function ProviderBookingsScreen() {
           >
             <AppText
               variant="bodyMedium"
-              weight={tab === 'history' ? theme.fontWeights.bold : theme.fontWeights.semibold}
+              weight={tab === 'history' ? theme.fontWeights.extrabold : theme.fontWeights.semibold}
               style={{ color: tab === 'history' ? theme.colors.primary : theme.colors.subtext }}
             >
               Lịch sử
@@ -235,8 +271,11 @@ export function ProviderBookingsScreen() {
 
         {tab === 'active' ? (
           activeQuery.isLoading || acceptedQuery.isLoading ? (
-            <Card padding="md">
-              <LoadingIndicator message="Đang tải công việc hiện tại..." />
+            <Card padding="md" style={{ gap: 12 }}>
+              <Skeleton width="45%" height={18} />
+              <Skeleton width="75%" height={24} />
+              <Skeleton width="100%" height={90} />
+              <Skeleton width="100%" height={44} />
             </Card>
           ) : activeQuery.isError ? (
             <Card padding="md">
@@ -349,8 +388,7 @@ export function ProviderBookingsScreen() {
                     <Pressable
                       key={f.key}
                       onPress={() => {
-                        setHistoryFilter(f.key);
-                        setPage(0);
+                        setProviderBookingsState({ filter: f.key, page: 0 });
                       }}
                       style={[
                         styles.filterPill,
@@ -378,9 +416,10 @@ export function ProviderBookingsScreen() {
             </View>
 
             {historyQuery.isLoading ? (
-              <Card padding="md">
-                <LoadingIndicator message="Đang tải lịch sử cứu hộ..." />
-              </Card>
+              <View style={styles.stack}>
+                <Skeleton height={150} />
+                <Skeleton height={150} />
+              </View>
             ) : historyQuery.isError ? (
               <Card padding="md">
                 <ErrorState
@@ -421,7 +460,7 @@ export function ProviderBookingsScreen() {
                       variant="secondary"
                       size="sm"
                       disabled={historyData.first}
-                      onPress={() => setPage((p) => Math.max(0, p - 1))}
+                      onPress={() => setProviderBookingsState({ page: Math.max(0, page - 1) })}
                     />
                     <AppText variant="caption" tone="subtext">
                       Trang {historyData.page + 1} / {historyData.totalPages} ({historyData.totalElements} đơn)
@@ -431,7 +470,7 @@ export function ProviderBookingsScreen() {
                       variant="secondary"
                       size="sm"
                       disabled={historyData.last}
-                      onPress={() => setPage((p) => p + 1)}
+                      onPress={() => setProviderBookingsState({ page: page + 1 })}
                     />
                   </View>
                 ) : null}
@@ -455,14 +494,16 @@ const styles = StyleSheet.create({
   tabBar: {
     flexDirection: 'row',
     borderBottomWidth: 1,
-    gap: 18,
   },
   tabBtn: {
+    flex: 1,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 7,
     paddingVertical: 10,
-    borderBottomWidth: 2.5,
+    borderBottomWidth: 3,
     borderBottomColor: 'transparent',
   },
   countPill: {

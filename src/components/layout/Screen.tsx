@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ComponentRef, ReactNode, RefObject } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -12,6 +12,8 @@ import {
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { useAppTheme } from '@/theme';
 
+export type ScreenScrollRef = ComponentRef<typeof ScrollView>;
+
 export interface ScreenProps {
   children: ReactNode;
   scroll?: boolean;
@@ -19,6 +21,7 @@ export interface ScreenProps {
   edges?: Edge[];
   header?: ReactNode;
   overlay?: ReactNode;
+  scrollRef?: RefObject<ScreenScrollRef | null>;
   keyboardAvoiding?: boolean;
   contentContainerStyle?: StyleProp<ViewStyle>;
   scrollProps?: Omit<ScrollViewProps, 'contentContainerStyle'>;
@@ -38,6 +41,7 @@ export function Screen({
   edges = ['top', 'bottom', 'left', 'right'],
   header,
   overlay,
+  scrollRef,
   keyboardAvoiding = true,
   contentContainerStyle,
   scrollProps,
@@ -46,6 +50,7 @@ export function Screen({
 
   const innerContent = scroll ? (
     <ScrollView
+      ref={scrollRef}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
       contentContainerStyle={[

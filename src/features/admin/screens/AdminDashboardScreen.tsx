@@ -1,9 +1,9 @@
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { RefreshControl, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
-import { Header, Screen } from '@/components/layout';
+import { Header, Screen, type ScreenScrollRef } from '@/components/layout';
 import {
   AppText,
   Avatar,
@@ -19,12 +19,14 @@ import { useAuthStore } from '@/stores/authStore';
 import { useAppTheme } from '@/theme';
 import type { ProviderProfileResponse } from '@/types/provider';
 import { formatBackendDateTime } from '@/utils/formatters';
+import { useTabDoubleTapRefresh } from '@/utils/tabRefreshBus';
 import { ProviderReviewModal } from '../components/ProviderReviewModal';
 import { usePendingProviders } from '../hooks/useAdminProviders';
 
 export function AdminDashboardScreen() {
   const { theme } = useAppTheme();
   const router = useRouter();
+  const scrollRef = useRef<ScreenScrollRef | null>(null);
   const sessionUser = useAuthStore((s) => s.user);
   const { data: meProfile } = useCurrentUserProfile();
   const pendingQuery = usePendingProviders(0, 5);
@@ -37,9 +39,18 @@ export function AdminDashboardScreen() {
   const pendingList = pendingQuery.data?.content ?? [];
   const totalPending = pendingQuery.data?.totalElements ?? 0;
 
+  const handleDoubleTapRefresh = useCallback(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+    setReconcileNotice(null);
+    void pendingQuery.refetch();
+  }, [pendingQuery]);
+
+  useTabDoubleTapRefresh('admin:index', handleDoubleTapRefresh);
+
   return (
     <Screen
       edges={['top', 'left', 'right']}
+      scrollRef={scrollRef}
       header={
         <Header
           showBrand

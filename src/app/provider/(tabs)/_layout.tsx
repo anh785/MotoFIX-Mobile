@@ -2,6 +2,7 @@ import { Feather } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '@/theme';
+import { emitTabRefresh, recordActiveTabTap } from '@/utils/tabRefreshBus';
 
 /**
  * Provider Bottom Tab Bar matching MotoFIX-Frontend PROVIDER_NAV responsive mobile tabs:
@@ -16,6 +17,15 @@ export default function ProviderTabsLayout() {
 
   return (
     <Tabs
+      screenListeners={({ navigation, route }) => ({
+        tabPress: () => {
+          if (!navigation.isFocused()) return;
+          const key = `provider:${route.name}`;
+          if (recordActiveTabTap(key)) {
+            emitTabRefresh(key);
+          }
+        },
+      })}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: theme.colors.primary,

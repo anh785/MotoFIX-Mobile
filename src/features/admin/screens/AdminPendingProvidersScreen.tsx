@@ -1,8 +1,8 @@
 import { Feather } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { RefreshControl, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
-import { Header, Screen } from '@/components/layout';
+import { Header, Screen, type ScreenScrollRef } from '@/components/layout';
 import {
   AppText,
   Button,
@@ -15,6 +15,7 @@ import {
 import { useAppTheme } from '@/theme';
 import type { ProviderProfileResponse } from '@/types/provider';
 import { formatBackendDateTime } from '@/utils/formatters';
+import { useTabDoubleTapRefresh } from '@/utils/tabRefreshBus';
 import { ProviderReviewModal } from '../components/ProviderReviewModal';
 import { usePendingProviders } from '../hooks/useAdminProviders';
 
@@ -22,6 +23,7 @@ const PAGE_SIZE = 10;
 
 export function AdminPendingProvidersScreen() {
   const { theme } = useAppTheme();
+  const scrollRef = useRef<ScreenScrollRef | null>(null);
   const [page, setPage] = useState(0);
   const [selectedProvider, setSelectedProvider] = useState<ProviderProfileResponse | null>(null);
   const [reconcileNotice, setReconcileNotice] = useState<string | null>(null);
@@ -35,9 +37,18 @@ export function AdminPendingProvidersScreen() {
     setPage((prev) => Math.max(0, prev - 1));
   }
 
+  const handleDoubleTapRefresh = useCallback(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+    setReconcileNotice(null);
+    void pendingQuery.refetch();
+  }, [pendingQuery]);
+
+  useTabDoubleTapRefresh('admin:providers', handleDoubleTapRefresh);
+
   return (
     <Screen
       edges={['top', 'left', 'right']}
+      scrollRef={scrollRef}
       header={
         <Header
           showBrand

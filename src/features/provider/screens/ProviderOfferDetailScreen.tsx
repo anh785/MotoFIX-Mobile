@@ -15,7 +15,7 @@ import {
   EmptyState,
   ErrorState,
   Input,
-  LoadingScreen,
+  Skeleton,
   StatusBadge,
   useToast,
 } from '@/components/ui';
@@ -97,8 +97,25 @@ export function ProviderOfferDetailScreen({ mode }: ProviderOfferDetailScreenPro
     }
   }, [mode, offer?.status, isLocallyExpired, activeQuery]);
 
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/provider');
+    }
+  };
+
   if (activeQuery.isLoading) {
-    return <LoadingScreen message="Đang tải chi tiết yêu cầu cứu hộ..." />;
+    return (
+      <Screen header={<Header title="Chi tiết yêu cầu" showBack onBack={handleBack} />}>
+        <Card padding="md" style={{ gap: 12 }}>
+          <Skeleton width="45%" height={22} />
+          <Skeleton width="100%" height={180} />
+          <Skeleton width="100%" height={110} />
+          <Skeleton width="100%" height={46} />
+        </Card>
+      </Screen>
+    );
   }
 
   if (activeQuery.isError) {

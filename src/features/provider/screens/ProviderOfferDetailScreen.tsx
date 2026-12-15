@@ -3,10 +3,12 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
-import { Image, Modal, StyleSheet, View } from 'react-native';
+import { Modal, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
 import { Header, Screen } from '@/components/layout';
 import { MotoFixMap } from '@/components/map/MotoFixMap';
+import { MediaGallery } from '@/features/media/components/MediaGallery';
+import { normalizeMediaItems } from '@/features/media/utils/mediaUtils';
 import {
   AppText,
   Button,
@@ -69,9 +71,9 @@ export function ProviderOfferDetailScreen({ mode }: ProviderOfferDetailScreenPro
   } = useForm<AcceptOfferFormValues>({
     resolver: zodResolver(acceptOfferSchema),
     defaultValues: {
-      estimatedMin: 100_000,
-      estimatedMax: 200_000,
-      estimatedArrivalMinutes: 15,
+      estimatedMin: 0,
+      estimatedMax: 0,
+      estimatedArrivalMinutes: 0,
       note: '',
     },
   });
@@ -269,37 +271,12 @@ export function ProviderOfferDetailScreen({ mode }: ProviderOfferDetailScreenPro
           ) : null}
         </Card>
 
-        {offer.media && offer.media.length > 0 ? (
+        {normalizeMediaItems(offer.media).length > 0 ? (
           <Card padding="md" style={styles.card}>
-            <AppText variant="h3">Ảnh / video sự cố ({offer.media.length})</AppText>
-            <View style={styles.mediaRow}>
-              {offer.media.map((m, idx) =>
-                m.type === 'VIDEO' ? (
-                  <View
-                    key={`${m.url}_${idx}`}
-                    style={[
-                      styles.videoTile,
-                      {
-                        backgroundColor: theme.colors.gray,
-                        borderColor: theme.colors.border,
-                        borderRadius: theme.radii.default,
-                      },
-                    ]}
-                  >
-                    <Feather name="video" size={20} color={theme.colors.primary} />
-                    <AppText variant="caption" tone="subtext">
-                      Video #{idx + 1}
-                    </AppText>
-                  </View>
-                ) : (
-                  <Image
-                    key={`${m.url}_${idx}`}
-                    source={{ uri: m.url }}
-                    style={[styles.mediaThumb, { borderRadius: theme.radii.default }]}
-                  />
-                ),
-              )}
-            </View>
+            <AppText variant="h3">
+              Ảnh / video sự cố ({normalizeMediaItems(offer.media).length})
+            </AppText>
+            <MediaGallery items={offer.media} />
           </Card>
         ) : null}
 
@@ -338,6 +315,7 @@ export function ProviderOfferDetailScreen({ mode }: ProviderOfferDetailScreenPro
                   render={({ field: { value, onChange } }) => (
                     <Input
                       label="Giá dự kiến tối thiểu (đ) *"
+                      placeholder="Ví dụ: 100.000"
                       keyboardType="numeric"
                       value={value ? formatIntegerWithDots(value) : ''}
                       onChangeText={(txt) => onChange(parseFormattedDigits(txt) ?? 0)}
@@ -352,6 +330,7 @@ export function ProviderOfferDetailScreen({ mode }: ProviderOfferDetailScreenPro
                   render={({ field: { value, onChange } }) => (
                     <Input
                       label="Giá dự kiến tối đa (đ) *"
+                      placeholder="Ví dụ: 200.000"
                       keyboardType="numeric"
                       value={value ? formatIntegerWithDots(value) : ''}
                       onChangeText={(txt) => onChange(parseFormattedDigits(txt) ?? 0)}
@@ -383,6 +362,11 @@ export function ProviderOfferDetailScreen({ mode }: ProviderOfferDetailScreenPro
                   render={({ field: { value, onChange } }) => (
                     <Input
                       label="Thời gian dự kiến đến (phút) *"
+                      placeholder={
+                        offer.routeDurationSeconds
+                          ? `Ví dụ: ${Math.max(1, Math.round(offer.routeDurationSeconds / 60))}`
+                          : 'Ví dụ: 15'
+                      }
                       keyboardType="numeric"
                       hint={
                         offer.routeDurationSeconds

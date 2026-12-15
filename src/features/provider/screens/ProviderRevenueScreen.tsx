@@ -18,6 +18,7 @@ import {
 import { useTabDoubleTapRefresh } from '@/utils/tabRefreshBus';
 import { RevenueDatePickerModal } from '../components/RevenueDatePickerModal';
 import { useProviderRevenue } from '../hooks/useProviderData';
+import { sortRevenueBookingsNewestFirst } from '../utils/calendarUtils';
 
 function shiftIsoDate(isoDate: string, deltaDays: number): string {
   const [y, m, d] = isoDate.split('-').map(Number);
@@ -45,7 +46,7 @@ export function ProviderRevenueScreen() {
 
   const revenueQuery = useProviderRevenue(selectedDate);
   const revenue = revenueQuery.data;
-  const bookings = revenue?.bookings ?? [];
+  const bookings = sortRevenueBookingsNewestFirst(revenue?.bookings ?? []);
   const totalRevenue = revenue?.totalRevenue ?? 0;
   const totalBookings = revenue?.totalBookings ?? 0;
   const isToday = selectedDate >= todayIso;

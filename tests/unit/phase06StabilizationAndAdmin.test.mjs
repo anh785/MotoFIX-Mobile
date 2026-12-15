@@ -16,7 +16,10 @@ import {
 import {
   buildCalendarMonthGrid,
   clampDateIso,
+  sortRevenueBookingsNewestFirst,
 } from '../../src/features/provider/utils/calendarUtils.ts';
+import { resolveProviderToggleVisualState } from '../../src/features/provider/utils/toggleVisualState.ts';
+import { normalizeMediaItems } from '../../src/features/media/utils/mediaUtils.ts';
 import { useListViewStateStore } from '../../src/stores/listViewStateStore.ts';
 import {
   DOUBLE_TAP_WINDOW_MS,
@@ -122,4 +125,54 @@ test('listViewStateStore preserves tab, filter, page, and revenue date across na
 
   store.setProviderRevenueDate('2026-12-10');
   assert.equal(useListViewStateStore.getState().providerRevenueDate, '2026-12-10');
+});
+
+test('resolveProviderToggleVisualState handles OFF, TURNING_ON, ON, and TURNING_OFF', () => {
+  assert.deepEqual(resolveProviderToggleVisualState(false, null), {
+    phase: 'OFF',
+    thumbOnRight: false,
+    trackTone: 'off',
+  });
+  assert.deepEqual(resolveProviderToggleVisualState(false, true), {
+    phase: 'TURNING_ON',
+    thumbOnRight: true,
+    trackTone: 'pending_green',
+  });
+  assert.deepEqual(resolveProviderToggleVisualState(true, null), {
+    phase: 'ON',
+    thumbOnRight: true,
+    trackTone: 'active_green',
+  });
+  assert.deepEqual(resolveProviderToggleVisualState(true, false), {
+    phase: 'TURNING_OFF',
+    thumbOnRight: true,
+    trackTone: 'pending_green',
+  });
+});
+
+test('sortRevenueBookingsNewestFirst sorts completed transactions descending', () => {
+  const sorted = sortRevenueBookingsNewestFirst([
+    { id: '1', completedAt: '2026-12-15T06:00:00Z' },
+    { id: '2', completedAt: '2026-12-15T08:30:00Z' },
+    { id: '3', completedAt: '2026-12-15T07:15:00Z' },
+  ]);
+  assert.deepEqual(
+    sorted.map((x) => x.id),
+    ['2', '3', '1'],
+  );
+});
+
+test('normalizeMediaItems filters invalid URLs and detects IMAGE vs VIDEO', () => {
+  const normalized = normalizeMediaItems([
+    { url: ' https://example.com/a.jpg ', type: 'IMAGE' },
+    { url: 'https://example.com/clip.mp4', type: null },
+    { url: '', type: 'IMAGE' },
+    { url: 'file:///local-only.jpg', type: 'IMAGE' },
+    { url: 'https://example.com/v', type: 'video' },
+  ]);
+  assert.deepEqual(normalized, [
+    { url: 'https://example.com/a.jpg', type: 'IMAGE' },
+    { url: 'https://example.com/clip.mp4', type: 'VIDEO' },
+    { url: 'https://example.com/v', type: 'VIDEO' },
+  ]);
 });

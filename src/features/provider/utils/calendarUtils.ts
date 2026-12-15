@@ -60,3 +60,16 @@ export function buildCalendarMonthGrid(year: number, monthIndex: number): Calend
 export function clampDateIso(iso: string, maxIso: string): string {
   return iso > maxIso ? maxIso : iso;
 }
+
+export function sortRevenueBookingsNewestFirst<
+  T extends { completedAt?: string | null; id?: string },
+>(items: readonly T[]): T[] {
+  return [...items].sort((a, b) => {
+    const timeA = a.completedAt ? Date.parse(a.completedAt) : Number.NaN;
+    const timeB = b.completedAt ? Date.parse(b.completedAt) : Number.NaN;
+    const safeA = Number.isFinite(timeA) ? timeA : 0;
+    const safeB = Number.isFinite(timeB) ? timeB : 0;
+    if (safeB !== safeA) return safeB - safeA;
+    return (b.id ?? '').localeCompare(a.id ?? '');
+  });
+}

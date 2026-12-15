@@ -1,12 +1,16 @@
 import { ApiError, normalizeApiError } from '@/api/errorHandler';
 import { registerHttpAuthHooks, type RefreshTokenHandler } from '@/api/httpClient';
 import { clearPrivateQueryCache } from '@/api/queryClient';
+import { getActiveBookingApi } from '@/features/bookings/api/bookingApi';
 import { useRescueDraftStore } from '@/features/bookings/stores/rescueDraftStore';
 import { useChatStore } from '@/features/chat/services/chatStore';
 import { useNotificationStore } from '@/features/notifications/store/notificationStore';
+import { toggleProviderActiveApi } from '@/features/provider/api/providerApi';
 import { providerLocationService } from '@/features/provider/services/providerLocationService';
 import { wsClient } from '@/services/wsClient';
 import { useAuthStore } from '@/stores/authStore';
+import { useListViewStateStore } from '@/stores/listViewStateStore';
+import { resolveActiveRole } from '@/utils/roles';
 import type {
   ChangePasswordRequest,
   LoginRequest,
@@ -116,6 +120,31 @@ function resetTransientFeatureState(): void {
   useChatStore.getState().resetChatState();
   useNotificationStore.getState().resetNotifications();
   useRescueDraftStore.getState().resetDraft();
+  useListViewStateStore.getState().resetListViewStates();
+}
+
+const TERMINAL_OR_SEARCH_STATUSES = new Set(['COMPLETED', 'CANCELLED', 'SEARCHING']);
+
+async function ensureProviderOfflineBeforeExit(): Promise<void> {
+  const user = useAuthStore.getState().user;
+  if (resolveActiveRole(user) !== 'PROVIDER') return;
+
+  try {
+    const activeBooking = await getActiveBookingApi();
+    if (activeBooking && !TERMINAL_OR_SEARCH_STATUSES.has(activeBooking.status)) {
+      // Active booking exists: leave provider online so Backend 409 guard handles cleanly
+      return;
+    }
+  } catch {
+    // Best-effort check; still attempt turning offline below
+  }
+
+  providerLocationService.stopTracking();
+  try {
+    await toggleProviderActiveApi(false);
+  } catch {
+    // Best-effort: Backend auth/role endpoints also enforce offline on exit
+  }
 }
 
 // Wire Phase 02 auth hooks into centralized Axios httpClient and Phase 03 WS client
@@ -192,6 +221,7 @@ export async function performLogin(payload: LoginRequest): Promise<MobileLoginRe
 }
 
 export async function performLogout(): Promise<void> {
+  await ensureProviderOfflineBeforeExit();
   const refreshToken = await getStoredRefreshToken();
 
   try {
@@ -231,6 +261,10 @@ export async function performSwitchRole(targetRole: SwitchableRole): Promise<Swi
       kind: 'VALIDATION',
       message: 'Chỉ hỗ trợ chuyển đổi giữa vai trò Khách hàng và Thợ sửa xe.',
     });
+  }
+
+  if (targetRole === 'CUSTOMER') {
+    await ensureProviderOfflineBeforeExit();
   }
 
   const response = await switchRoleApi({ targetRole });

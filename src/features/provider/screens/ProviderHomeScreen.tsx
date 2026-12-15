@@ -1,7 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Linking, Pressable, RefreshControl, StyleSheet, Switch, View } from 'react-native';
+import { Linking, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
 import { Header, Screen, type ScreenScrollRef } from '@/components/layout';
 import {
@@ -28,6 +28,7 @@ import {
   parseBackendDateTime,
 } from '@/utils/formatters';
 import { useTabDoubleTapRefresh } from '@/utils/tabRefreshBus';
+import { ProviderOnlineSwitch } from '../components/ProviderOnlineSwitch';
 import {
   isNonTerminalActiveBooking,
   useAcceptedOffers,
@@ -57,6 +58,7 @@ export function ProviderHomeScreen() {
   const gpsState = useProviderLocationState();
 
   const [toggleError, setToggleError] = useState<string | null>(null);
+  const [pendingToggleTarget, setPendingToggleTarget] = useState<boolean | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const incomingOffers = incomingQuery.data ?? [];
@@ -97,6 +99,7 @@ export function ProviderHomeScreen() {
       return;
     }
 
+    setPendingToggleTarget(nextVal);
     try {
       await toggleActive.mutateAsync({
         nextActive: nextVal,
@@ -109,6 +112,8 @@ export function ProviderHomeScreen() {
     } catch (err) {
       const msg = normalizeApiError(err).message;
       setToggleError(msg || 'Không thể thay đổi trạng thái nhận đơn.');
+    } finally {
+      setPendingToggleTarget(null);
     }
   };
 
@@ -224,29 +229,34 @@ export function ProviderHomeScreen() {
 
                 <View style={styles.flex1}>
                   <AppText variant="h3">
-                    {isOnline ? 'Đang bật nhận đơn' : 'Đang tắt nhận đơn'}
+                    {pendingToggleTarget === true
+                      ? 'Đang bật nhận đơn...'
+                      : pendingToggleTarget === false
+                        ? 'Đang tắt nhận đơn...'
+                        : isOnline
+                          ? 'Đang bật nhận đơn'
+                          : 'Đang tắt nhận đơn'}
                   </AppText>
                   <AppText variant="caption" tone="subtext">
-                    {isOnline
-                      ? 'Bạn đang trực tuyến và có thể nhận yêu cầu cứu hộ mới phù hợp bán kính.'
-                      : isApproved
-                        ? 'Bật công tắc bên cạnh để cập nhật GPS và bắt đầu nhận yêu cầu mới.'
-                        : 'Chỉ hồ sơ Đã phê duyệt (APPROVED) mới được phép bật nhận đơn.'}
+                    {pendingToggleTarget === true
+                      ? 'Đang cập nhật vị trí GPS để kích hoạt nhận đơn...'
+                      : pendingToggleTarget === false
+                        ? 'Đang đồng bộ tắt trạng thái trực tuyến...'
+                        : isOnline
+                          ? 'Bạn đang trực tuyến và có thể nhận yêu cầu cứu hộ mới phù hợp bán kính.'
+                          : isApproved
+                            ? 'Bật công tắc bên cạnh để cập nhật GPS và bắt đầu nhận yêu cầu mới.'
+                            : 'Chỉ hồ sơ Đã phê duyệt (APPROVED) mới được phép bật nhận đơn.'}
                   </AppText>
                 </View>
 
-                <Switch
-                  value={isOnline}
-                  disabled={toggleActive.isPending || (!isOnline && !isApproved)}
-                  onValueChange={(val) => {
+                <ProviderOnlineSwitch
+                  isOnline={isOnline}
+                  pendingTarget={pendingToggleTarget}
+                  disabled={!isOnline && !isApproved}
+                  onToggle={(val) => {
                     void handleToggleOnline(val);
                   }}
-                  trackColor={{
-                    false: '#cfd8dc',
-                    true: theme.colors.success,
-                  }}
-                  thumbColor={theme.colors.white}
-                  accessibilityLabel="Trạng thái sẵn sàng nhận đơn"
                 />
               </View>
 

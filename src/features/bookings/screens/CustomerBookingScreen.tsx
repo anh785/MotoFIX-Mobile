@@ -636,8 +636,8 @@ export function CustomerBookingScreen() {
               ) : null}
 
               <Button
-                title="Tạo yêu cầu mới"
-                onPress={() => router.replace('/customer/rescue')}
+                title="Về trang chủ"
+                onPress={() => router.replace('/customer')}
                 fullWidth
               />
             </View>
@@ -663,6 +663,12 @@ export function CustomerBookingScreen() {
                   Yêu cầu cứu hộ đã kết thúc. Bạn có thể đặt lại đơn mới với thông tin vị trí và phương tiện của đơn này.
                 </AppText>
                 <Button title="Đặt lại đơn" onPress={handleRebook} fullWidth />
+                <Button
+                  title="Về trang chủ"
+                  variant="secondary"
+                  onPress={() => router.replace('/customer')}
+                  fullWidth
+                />
               </View>
               {quotes.length > 0 ? (
                 <Button
@@ -694,13 +700,6 @@ export function CustomerBookingScreen() {
             </View>
           ) : null}
         </Card>
-
-        <Button
-          title="Về Đơn của tôi"
-          variant="secondary"
-          onPress={handleBack}
-          fullWidth
-        />
       </View>
 
       <Modal

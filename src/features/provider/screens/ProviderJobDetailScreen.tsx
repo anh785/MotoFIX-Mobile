@@ -785,7 +785,14 @@ export function ProviderJobDetailScreen() {
               ) : null}
 
               <Button
+                title="Về trang chủ"
+                onPress={() => router.replace('/provider')}
+                fullWidth
+              />
+
+              <Button
                 title="Xem doanh thu"
+                variant="secondary"
                 onPress={() => router.replace('/provider/revenue')}
                 fullWidth
               />
@@ -821,6 +828,11 @@ export function ProviderJobDetailScreen() {
                     fullWidth
                   />
                 ) : null}
+                <Button
+                  title="Về trang chủ"
+                  onPress={() => router.replace('/provider')}
+                  fullWidth
+                />
               </View>
               {acceptedQuote ? <QuoteCard quote={acceptedQuote} /> : null}
             </View>
@@ -840,13 +852,6 @@ export function ProviderJobDetailScreen() {
             </View>
           ) : null}
         </Card>
-
-        <Button
-          title="Về Đơn của tôi"
-          variant="secondary"
-          onPress={handleBack}
-          fullWidth
-        />
       </View>
 
       <QuoteHistoryModal

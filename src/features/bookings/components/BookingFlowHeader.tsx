@@ -1,8 +1,12 @@
 import { Feather } from '@expo/vector-icons';
-import { useVideoPlayer, VideoView } from 'expo-video';
 import { useState } from 'react';
-import { Image, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText, Avatar, Button, Divider, StatusBadge } from '@/components/ui';
+import {
+  MediaGallery,
+  MediaLightboxOverlay,
+} from '@/features/media/components/MediaGallery';
+import { normalizeMediaItems } from '@/features/media/utils/mediaUtils';
 import { useAppTheme } from '@/theme';
 import {
   BOOKING_STATUS_META,
@@ -18,20 +22,6 @@ import {
 
 const FLOW_STEPS = ['Tìm thợ', 'Thợ đến', 'Khám xe', 'Sửa xe', 'Thanh toán'] as const;
 
-function RequestVideoPreview({ uri }: { uri: string }) {
-  const player = useVideoPlayer(uri, (p) => {
-    p.loop = false;
-  });
-  return (
-    <VideoView
-      player={player}
-      style={styles.lightboxVideo}
-      nativeControls
-      contentFit="contain"
-    />
-  );
-}
-
 export interface BookingFlowHeaderProps {
   booking: ActiveBooking;
   role?: 'CUSTOMER' | 'PROVIDER';
@@ -45,9 +35,8 @@ export function BookingFlowHeader({
 }: BookingFlowHeaderProps) {
   const { theme } = useAppTheme();
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [lightboxMedia, setLightboxMedia] = useState<{ url: string; type: 'IMAGE' | 'VIDEO' } | null>(
-    null,
-  );
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const normalizedMedia = normalizeMediaItems(booking.media);
 
   const isCompleted = booking.status === 'COMPLETED';
   const isCancelled = booking.status === 'CANCELLED';
@@ -172,8 +161,15 @@ export function BookingFlowHeader({
       <Modal
         visible={detailsOpen}
         transparent
+        statusBarTranslucent
         animationType="slide"
-        onRequestClose={() => setDetailsOpen(false)}
+        onRequestClose={() => {
+          if (lightboxIndex !== null) {
+            setLightboxIndex(null);
+          } else {
+            setDetailsOpen(false);
+          }
+        }}
       >
         <View style={styles.modalBackdrop}>
           <View
@@ -261,44 +257,12 @@ export function BookingFlowHeader({
                 </View>
               ) : null}
 
-              {booking.media && booking.media.length > 0 ? (
+              {normalizedMedia.length > 0 ? (
                 <View style={styles.detailRow}>
                   <AppText variant="caption" tone="subtext">
-                    Ảnh / video đính kèm ({booking.media.length})
+                    Ảnh / video đính kèm ({normalizedMedia.length})
                   </AppText>
-                  <View style={styles.mediaGrid}>
-                    {booking.media.map((m, idx) =>
-                      m.type === 'VIDEO' ? (
-                        <Pressable
-                          key={`${m.url}_${idx}`}
-                          onPress={() => setLightboxMedia({ url: m.url, type: 'VIDEO' })}
-                          style={[
-                            styles.videoTile,
-                            {
-                              backgroundColor: theme.colors.gray,
-                              borderColor: theme.colors.border,
-                              borderRadius: theme.radii.default,
-                            },
-                          ]}
-                        >
-                          <Feather name="play-circle" size={24} color={theme.colors.primary} />
-                          <AppText variant="caption" tone="subtext">
-                            Video #{idx + 1}
-                          </AppText>
-                        </Pressable>
-                      ) : (
-                        <Pressable
-                          key={`${m.url}_${idx}`}
-                          onPress={() => setLightboxMedia({ url: m.url, type: 'IMAGE' })}
-                        >
-                          <Image
-                            source={{ uri: m.url }}
-                            style={[styles.mediaThumb, { borderRadius: theme.radii.default }]}
-                          />
-                        </Pressable>
-                      ),
-                    )}
-                  </View>
+                  <MediaGallery items={normalizedMedia} onSelectIndex={setLightboxIndex} />
                 </View>
               ) : null}
 
@@ -345,31 +309,12 @@ export function BookingFlowHeader({
 
             <Button title="Đóng" variant="secondary" onPress={() => setDetailsOpen(false)} fullWidth />
           </View>
-        </View>
-      </Modal>
-
-      <Modal
-        visible={Boolean(lightboxMedia)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setLightboxMedia(null)}
-      >
-        <View style={styles.lightboxBackdrop}>
-          <View style={styles.lightboxHeader}>
-            <AppText variant="bodyMedium" style={{ color: theme.colors.white }}>
-              {lightboxMedia?.type === 'VIDEO' ? 'Video đính kèm' : 'Ảnh đính kèm'}
-            </AppText>
-            <Pressable onPress={() => setLightboxMedia(null)} hitSlop={10}>
-              <Feather name="x" size={24} color={theme.colors.white} />
-            </Pressable>
-          </View>
-          {lightboxMedia?.type === 'VIDEO' ? (
-            <RequestVideoPreview uri={lightboxMedia.url} />
-          ) : lightboxMedia ? (
-            <Image
-              source={{ uri: lightboxMedia.url }}
-              style={styles.lightboxImage}
-              resizeMode="contain"
+          {lightboxIndex !== null ? (
+            <MediaLightboxOverlay
+              items={normalizedMedia}
+              index={lightboxIndex}
+              onChangeIndex={setLightboxIndex}
+              onClose={() => setLightboxIndex(null)}
             />
           ) : null}
         </View>

@@ -15,6 +15,11 @@ import { normalizeApiError } from '@/api/errorHandler';
 import { Header, Screen } from '@/components/layout';
 import { MotoFixMap } from '@/components/map/MotoFixMap';
 import {
+  MediaGallery,
+  MediaLightboxOverlay,
+} from '@/features/media/components/MediaGallery';
+import { normalizeMediaItems } from '@/features/media/utils/mediaUtils';
+import {
   AppText,
   Avatar,
   Button,
@@ -228,6 +233,8 @@ export function BookingSearchingScreen({
   const { height: windowHeight } = useWindowDimensions();
   const [layoutHeight, setLayoutHeight] = useState(() => Math.max(460, windowHeight - 160));
   const [sheetExpanded, setSheetExpanded] = useState(false);
+  const [summaryLightboxIndex, setSummaryLightboxIndex] = useState<number | null>(null);
+  const normalizedBookingMedia = normalizeMediaItems(booking.media);
 
   const collapsedHeight = Math.round(layoutHeight * 0.48);
   const expandedHeight = Math.round(layoutHeight * 0.94);
@@ -381,7 +388,7 @@ export function BookingSearchingScreen({
       await cancelBooking.mutateAsync(cancelReason);
       setCancelOpen(false);
       showToast('Đã hủy đơn cứu hộ', 'success');
-      router.replace('/customer');
+      void onRefetchBooking?.();
     } catch (err) {
       const apiErr = normalizeApiError(err);
       setCancelOpen(false);
@@ -885,8 +892,15 @@ export function BookingSearchingScreen({
       <Modal
         visible={summaryOpen}
         transparent
+        statusBarTranslucent
         animationType="slide"
-        onRequestClose={() => setSummaryOpen(false)}
+        onRequestClose={() => {
+          if (summaryLightboxIndex !== null) {
+            setSummaryLightboxIndex(null);
+          } else {
+            setSummaryOpen(false);
+          }
+        }}
       >
         <View style={styles.modalBackdrop}>
           <View
@@ -922,25 +936,28 @@ export function BookingSearchingScreen({
                 </AppText>
                 <AppText variant="body">{booking.problemDescription}</AppText>
               </View>
-              {booking.media && booking.media.length > 0 ? (
+              {normalizedBookingMedia.length > 0 ? (
                 <View style={styles.summaryRow}>
                   <AppText variant="label" tone="subtext">
-                    HÌNH ẢNH / VIDEO ({booking.media.length})
+                    HÌNH ẢNH / VIDEO ({normalizedBookingMedia.length})
                   </AppText>
-                  <View style={styles.summaryMediaRow}>
-                    {booking.media.map((m, idx) => (
-                      <Image
-                        key={`${m.url}_${idx}`}
-                        source={{ uri: m.url }}
-                        style={[styles.summaryMediaThumb, { borderRadius: theme.radii.default }]}
-                      />
-                    ))}
-                  </View>
+                  <MediaGallery
+                    items={normalizedBookingMedia}
+                    onSelectIndex={setSummaryLightboxIndex}
+                  />
                 </View>
               ) : null}
             </ScrollView>
             <Button title="Đóng" onPress={() => setSummaryOpen(false)} fullWidth />
           </View>
+          {summaryLightboxIndex !== null ? (
+            <MediaLightboxOverlay
+              items={normalizedBookingMedia}
+              index={summaryLightboxIndex}
+              onChangeIndex={setSummaryLightboxIndex}
+              onClose={() => setSummaryLightboxIndex(null)}
+            />
+          ) : null}
         </View>
       </Modal>
 

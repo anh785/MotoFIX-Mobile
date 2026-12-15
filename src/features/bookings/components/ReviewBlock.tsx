@@ -1,4 +1,4 @@
-import { Feather } from '@expo/vector-icons';
+import { Feather, Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
@@ -99,10 +99,10 @@ export function ReviewBlock({ booking }: ReviewBlockProps) {
               accessibilityLabel={`Đánh giá ${star} sao`}
               style={styles.starBtn}
             >
-              <Feather
-                name="star"
-                size={28}
-                color={filled ? theme.colors.warning : theme.colors.border}
+              <Ionicons
+                name={filled ? 'star' : 'star-outline'}
+                size={30}
+                color={filled ? '#F59E0B' : theme.colors.border}
               />
             </Pressable>
           );
@@ -138,10 +138,13 @@ export function ReviewBlock({ booking }: ReviewBlockProps) {
 
 const styles = StyleSheet.create({
   card: {
+    width: '100%',
+    alignSelf: 'stretch',
     gap: 10,
   },
   headerRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,

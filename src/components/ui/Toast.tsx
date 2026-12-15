@@ -12,6 +12,7 @@ import {
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { registerErrorToastNotifier } from '@/api/errorHandler';
+import { useActiveHeaderHeight } from '@/stores/headerOffsetStore';
 import { useAppTheme } from '@/theme';
 import { AppText } from './AppText';
 
@@ -36,6 +37,7 @@ const ToastContext = createContext<ToastContextValue>({
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { theme } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const headerHeight = useActiveHeaderHeight();
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seqRef = useRef(0);
@@ -109,7 +111,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {toast && palette ? (
         <View
           pointerEvents="box-none"
-          style={[styles.container, { top: Math.max(insets.top + 8, 16) }]}
+          style={[
+            styles.container,
+            { top: insets.top + headerHeight + 8 },
+          ]}
         >
           <Pressable
             onPress={hideToast}

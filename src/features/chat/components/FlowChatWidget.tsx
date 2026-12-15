@@ -198,7 +198,7 @@ export function FlowChatWidget({
           styles.fab,
           theme.shadows.lg,
           {
-            bottom: Math.max(insets.bottom, 16) + 10,
+            bottom: 16,
             backgroundColor: theme.colors.primary,
             borderColor: theme.colors.white,
           },

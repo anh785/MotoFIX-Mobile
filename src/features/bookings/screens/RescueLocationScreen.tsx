@@ -1,5 +1,5 @@
 import { Feather } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -17,6 +17,7 @@ import { MotoFixMap, type MapCoordinate } from '@/components/map/MotoFixMap';
 import { AppText, Button, Card, ErrorState, LoadingScreen } from '@/components/ui';
 import { useActiveBooking } from '@/features/bookings/hooks/useActiveBooking';
 import { useRescueDraftStore } from '@/features/bookings/stores/rescueDraftStore';
+import { getFocusedRescueRedirectBookingId } from '@/features/bookings/utils/navigationGuards';
 import { getCurrentDeviceLocation } from '@/services/deviceLocation';
 import {
   forwardGeocode,
@@ -41,6 +42,14 @@ function formatCoordFallback(coord: MapCoordinate): string {
 export function RescueLocationScreen() {
   const { theme } = useAppTheme();
   const router = useRouter();
+  const [isFocused, setIsFocused] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsFocused(true);
+      return () => setIsFocused(false);
+    }, []),
+  );
 
   const savedConfirmed = useRescueDraftStore((s) => s.confirmedLocation);
   const saveConfirmedLocation = useRescueDraftStore((s) => s.setConfirmedLocation);
@@ -110,15 +119,16 @@ export function RescueLocationScreen() {
     };
   }, []);
 
-  // Redirect if customer already has an active booking (mirrors FE RescueLocationPage)
+  // Redirect ONLY when this screen is focused and customer already has an active booking.
+  // Never kick user back to /customer/bookings when RescueLocationScreen sits in background stack.
   useEffect(() => {
-    if (!activeBooking) return;
-    const target =
-      activeBooking.status === 'SEARCHING'
-        ? `/customer/bookings/${activeBooking.id}`
-        : '/customer/bookings';
-    router.replace(target as '/customer/bookings');
-  }, [activeBooking, router]);
+    const targetBookingId = getFocusedRescueRedirectBookingId(isFocused, activeBooking);
+    if (!targetBookingId) return;
+    router.replace({
+      pathname: '/customer/bookings/[bookingId]',
+      params: { bookingId: targetBookingId },
+    });
+  }, [isFocused, activeBooking, router]);
 
   const runForwardSearch = useCallback(
     async (searchText: string, proximityCoord: MapCoordinate | null, intentId: number) => {

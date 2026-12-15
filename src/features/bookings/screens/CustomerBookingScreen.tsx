@@ -10,7 +10,6 @@ import {
   Button,
   Card,
   Dialog,
-  Divider,
   ErrorState,
   Input,
   LoadingScreen,
@@ -92,6 +91,7 @@ export function CustomerBookingScreen() {
 
   const [quoteToAccept, setQuoteToAccept] = useState<QuoteResponse | null>(null);
   const [quoteHistoryOpen, setQuoteHistoryOpen] = useState(false);
+  const [completedQuoteOpen, setCompletedQuoteOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
 
@@ -193,6 +193,14 @@ export function CustomerBookingScreen() {
           }
         />
       }
+      overlay={
+        <FlowChatWidget
+          booking={booking}
+          role="CUSTOMER"
+          counterpartLabel={providerProfileQuery.data?.businessName ?? undefined}
+          initialOpen={chat === '1'}
+        />
+      }
       scrollProps={{
         refreshControl: (
           <RefreshControl
@@ -208,7 +216,11 @@ export function CustomerBookingScreen() {
       }}
     >
       <View style={styles.container}>
-        <BookingFlowHeader booking={booking} />
+        <BookingFlowHeader
+          booking={booking}
+          role="CUSTOMER"
+          providerProfile={providerProfileQuery.data}
+        />
 
         {booking.providerId && providerProfileQuery.data ? (
           <Card padding="md" style={styles.card}>
@@ -307,7 +319,9 @@ export function CustomerBookingScreen() {
             {quotes.length > 0 ? (
               <Button
                 title={`Xem lịch sử báo giá (${quotes.length})`}
-                variant="ghost"
+                variant="secondary"
+                size="sm"
+                leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
                 onPress={() => setQuoteHistoryOpen(true)}
                 fullWidth
               />
@@ -348,7 +362,9 @@ export function CustomerBookingScreen() {
             {quotes.length > 0 ? (
               <Button
                 title={`Xem lịch sử báo giá (${quotes.length})`}
-                variant="ghost"
+                variant="secondary"
+                size="sm"
+                leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
                 onPress={() => setQuoteHistoryOpen(true)}
                 fullWidth
               />
@@ -386,7 +402,9 @@ export function CustomerBookingScreen() {
             {quotes.length > 0 ? (
               <Button
                 title={`Xem lịch sử báo giá (${quotes.length})`}
-                variant="ghost"
+                variant="secondary"
+                size="sm"
+                leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
                 onPress={() => setQuoteHistoryOpen(true)}
                 fullWidth
               />
@@ -396,35 +414,67 @@ export function CustomerBookingScreen() {
 
         {booking.status === 'COMPLETED' ? (
           <View style={styles.stack}>
-            <Card padding="md" style={styles.card}>
-              <AppText variant="h3" tone="success">
+            <Card padding="md" style={styles.doneStateCard}>
+              <View
+                style={[
+                  styles.doneCircle,
+                  { backgroundColor: theme.colors.successLight },
+                ]}
+              >
+                <Feather name="check-circle" size={34} color={theme.colors.success} />
+              </View>
+              <AppText variant="h2" tone="success" align="center">
                 Đã hoàn thành sửa chữa
               </AppText>
-              <Divider />
-              <View style={styles.rowBetween}>
-                <AppText variant="body" tone="subtext">
-                  Tổng thanh toán
-                </AppText>
-                <AppText variant="h3" tone="primary">
-                  {formatVnd(activeTotalAmount)}
-                </AppText>
+              <AppText variant="caption" tone="subtext" align="center">
+                Đơn đã hoàn tất thanh toán. Cảm ơn bạn đã sử dụng dịch vụ MotoFix.
+              </AppText>
+
+              <View
+                style={[
+                  styles.doneSummaryBox,
+                  {
+                    backgroundColor: theme.colors.successLight,
+                    borderColor: theme.colors.successBorder,
+                    borderRadius: theme.radii.default,
+                  },
+                ]}
+              >
+                <View style={styles.rowBetween}>
+                  <AppText variant="body" tone="subtext">
+                    Tổng thanh toán
+                  </AppText>
+                  <AppText variant="h3" tone="success">
+                    {formatVnd(activeTotalAmount)}
+                  </AppText>
+                </View>
+                <View style={styles.rowBetween}>
+                  <AppText variant="body" tone="subtext">
+                    Phương thức
+                  </AppText>
+                  <AppText variant="bodyMedium" weight={theme.fontWeights.semibold}>
+                    {formatPaymentMethodLabel(booking.paymentMethod)}
+                  </AppText>
+                </View>
+                <View style={styles.rowBetween}>
+                  <AppText variant="body" tone="subtext">
+                    Thời điểm hoàn tất
+                  </AppText>
+                  <AppText variant="caption" tone="subtext">
+                    {formatBackendDateTime(booking.completedAt ?? booking.updatedAt)}
+                  </AppText>
+                </View>
               </View>
-              <View style={styles.rowBetween}>
-                <AppText variant="body" tone="subtext">
-                  Phương thức
-                </AppText>
-                <AppText variant="bodyMedium" weight={theme.fontWeights.semibold}>
-                  {formatPaymentMethodLabel(booking.paymentMethod)}
-                </AppText>
-              </View>
-              <View style={styles.rowBetween}>
-                <AppText variant="body" tone="subtext">
-                  Hoàn thành lúc
-                </AppText>
-                <AppText variant="caption" tone="subtext">
-                  {formatBackendDateTime(booking.completedAt ?? booking.updatedAt)}
-                </AppText>
-              </View>
+
+              {acceptedQuote ? (
+                <Button
+                  title="Xem chi tiết báo giá"
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => setCompletedQuoteOpen(true)}
+                  fullWidth
+                />
+              ) : null}
             </Card>
 
             <ReviewBlock booking={booking} />
@@ -433,6 +483,8 @@ export function CustomerBookingScreen() {
               <Button
                 title={`Xem lịch sử báo giá (${quotes.length})`}
                 variant="secondary"
+                size="sm"
+                leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
                 onPress={() => setQuoteHistoryOpen(true)}
                 fullWidth
               />
@@ -448,23 +500,36 @@ export function CustomerBookingScreen() {
 
         {booking.status === 'CANCELLED' ? (
           <View style={styles.stack}>
-            <Card padding="md" style={styles.card}>
-              <AppText variant="h3" tone="error">
+            <View
+              style={[
+                styles.quietBox,
+                {
+                  borderColor: theme.colors.border,
+                  backgroundColor: theme.colors.white,
+                  borderRadius: theme.radii.md,
+                },
+              ]}
+            >
+              <Feather name="x-circle" size={32} color={theme.colors.error} />
+              <AppText variant="h3" tone="error" align="center">
                 Đơn cứu hộ này đã được hủy
               </AppText>
-              <AppText variant="body" tone="subtext">
-                Bạn có thể đặt lại yêu cầu mới với thông tin vị trí và phương tiện của đơn này.
+              <AppText variant="body" tone="subtext" align="center">
+                Yêu cầu cứu hộ đã kết thúc. Bạn có thể đặt lại đơn mới với thông tin vị trí và phương tiện của đơn này.
               </AppText>
               <Button title="Đặt lại đơn" onPress={handleRebook} fullWidth />
-            </Card>
+            </View>
             {quotes.length > 0 ? (
               <Button
                 title={`Xem lịch sử báo giá (${quotes.length})`}
                 variant="secondary"
+                size="sm"
+                leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
                 onPress={() => setQuoteHistoryOpen(true)}
                 fullWidth
               />
             ) : null}
+            {acceptedQuote ? <QuoteCard quote={acceptedQuote} /> : null}
           </View>
         ) : null}
 
@@ -485,12 +550,30 @@ export function CustomerBookingScreen() {
         />
       </View>
 
-      <FlowChatWidget
-        booking={booking}
-        role="CUSTOMER"
-        counterpartLabel={providerProfileQuery.data?.businessName ?? undefined}
-        initialOpen={chat === '1'}
-      />
+      <Modal
+        visible={completedQuoteOpen && Boolean(acceptedQuote)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setCompletedQuoteOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: theme.colors.surface, borderRadius: theme.radii.lg },
+            ]}
+          >
+            <AppText variant="h3">Chi tiết báo giá</AppText>
+            {acceptedQuote ? <QuoteCard quote={acceptedQuote} /> : null}
+            <Button
+              title="Đóng"
+              variant="secondary"
+              onPress={() => setCompletedQuoteOpen(false)}
+              fullWidth
+            />
+          </View>
+        </View>
+      </Modal>
 
       <QuoteHistoryModal
         visible={quoteHistoryOpen}
@@ -566,7 +649,31 @@ const styles = StyleSheet.create({
   },
   container: {
     gap: 14,
-    paddingBottom: 24,
+    paddingBottom: 92,
+  },
+  doneStateCard: {
+    alignItems: 'center',
+    gap: 10,
+  },
+  doneCircle: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  doneSummaryBox: {
+    width: '100%',
+    borderWidth: 1,
+    padding: 12,
+    gap: 8,
+  },
+  quietBox: {
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    padding: 16,
+    alignItems: 'center',
+    gap: 10,
   },
   stack: {
     gap: 12,

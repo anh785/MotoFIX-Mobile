@@ -1,7 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as ImagePicker from 'expo-image-picker';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
@@ -28,6 +28,10 @@ import {
 import { getActiveBookingApi } from '@/features/bookings/api/bookingApi';
 import { useActiveBooking } from '@/features/bookings/hooks/useActiveBooking';
 import { useCreateBookingMutation } from '@/features/bookings/hooks/useBookingFlow';
+import {
+  getFocusedRescueRedirectBookingId,
+  shouldRedirectMissingRescueLocation,
+} from '@/features/bookings/utils/navigationGuards';
 import {
   rescueDetailsSchema,
   type RescueDetailsFormValues,
@@ -76,6 +80,14 @@ export function RescueDetailsScreen() {
   const { theme } = useAppTheme();
   const { showToast } = useToast();
   const router = useRouter();
+  const [isFocused, setIsFocused] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsFocused(true);
+      return () => setIsFocused(false);
+    }, []),
+  );
 
   const confirmedLocation = useRescueDraftStore((s) => s.confirmedLocation);
   const selectedVehicleId = useRescueDraftStore((s) => s.selectedVehicleId);
@@ -117,19 +129,29 @@ export function RescueDetailsScreen() {
 
   const watchedDescription = useWatch({ control, name: 'problemDescription' }) ?? '';
 
-  // Guard: active booking exists -> redirect
+  // Guard: active booking exists -> redirect only when focused
   useEffect(() => {
-    if (activeBooking) {
-      router.replace(`/customer/bookings/${activeBooking.id}`);
-    }
-  }, [activeBooking, router]);
+    const targetBookingId = getFocusedRescueRedirectBookingId(isFocused, activeBooking);
+    if (!targetBookingId) return;
+    router.replace({
+      pathname: '/customer/bookings/[bookingId]',
+      params: { bookingId: targetBookingId },
+    });
+  }, [isFocused, activeBooking, router]);
 
-  // Guard: no confirmed location -> redirect back to step 1
+  // Guard: no confirmed location -> redirect back to step 1 only when focused
   useEffect(() => {
-    if (!checkingActive && !activeBooking && !confirmedLocation) {
+    if (
+      shouldRedirectMissingRescueLocation(
+        isFocused,
+        checkingActive,
+        activeBooking,
+        Boolean(confirmedLocation),
+      )
+    ) {
       router.replace('/customer/rescue');
     }
-  }, [checkingActive, activeBooking, confirmedLocation, router]);
+  }, [isFocused, checkingActive, activeBooking, confirmedLocation, router]);
 
   // Auto-select first saved vehicle if draft vehicle fields are empty
   useEffect(() => {
@@ -341,7 +363,13 @@ export function RescueDetailsScreen() {
 
       resetDraft();
       showToast('Đã gửi yêu cầu cứu hộ. Hệ thống đang tìm thợ gần bạn!', 'success');
-      router.replace(`/customer/bookings/${booking.id}`);
+      if (router.canDismiss()) {
+        router.dismissAll();
+      }
+      router.push({
+        pathname: '/customer/bookings/[bookingId]',
+        params: { bookingId: booking.id },
+      });
     } catch (err) {
       const apiErr = normalizeApiError(err);
       // 409 or Timeout recovery: check if booking was actually created on server
@@ -351,7 +379,13 @@ export function RescueDetailsScreen() {
           if (existing) {
             resetDraft();
             showToast('Đang mở yêu cầu cứu hộ đang xử lý của bạn.', 'info');
-            router.replace(`/customer/bookings/${existing.id}`);
+            if (router.canDismiss()) {
+              router.dismissAll();
+            }
+            router.push({
+              pathname: '/customer/bookings/[bookingId]',
+              params: { bookingId: existing.id },
+            });
             return;
           }
         } catch {

@@ -1,9 +1,10 @@
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import type { ReactNode } from 'react';
+import { useEffect, useId, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText, BrandLogo } from '@/components/ui';
 import { NotificationBell } from '@/features/notifications/components/NotificationBell';
+import { useHeaderOffsetStore } from '@/stores/headerOffsetStore';
 import { useAppTheme, type BrandThemeName } from '@/theme';
 
 export interface HeaderProps {
@@ -29,6 +30,13 @@ export function Header({
 }: HeaderProps) {
   const { theme } = useAppTheme();
   const router = useRouter();
+  const headerId = useId();
+
+  useEffect(() => {
+    return () => {
+      useHeaderOffsetStore.getState().unregisterHeader(headerId);
+    };
+  }, [headerId]);
 
   const handleBack = () => {
     if (onBack) {
@@ -44,6 +52,9 @@ export function Header({
 
   return (
     <View
+      onLayout={(evt) => {
+        useHeaderOffsetStore.getState().registerHeader(headerId, evt.nativeEvent.layout.height);
+      }}
       style={[
         styles.header,
         {

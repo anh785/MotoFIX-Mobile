@@ -187,24 +187,24 @@ export function ProviderHomeScreen() {
                 styles.availabilityCard,
                 isOnline && {
                   borderColor: theme.colors.successBorder,
-                  backgroundColor: theme.colors.successLight,
                 },
               ]}
             >
               <View style={styles.switchRow}>
                 <View
                   style={[
-                    styles.statusIconBox,
+                    styles.statusCircle,
                     {
-                      backgroundColor: isOnline ? theme.colors.success : theme.colors.gray,
-                      borderRadius: theme.radii.default,
+                      backgroundColor: isOnline
+                        ? theme.colors.successLight
+                        : theme.colors.gray,
                     },
                   ]}
                 >
                   <Feather
-                    name="radio"
+                    name={isOnline ? 'check-circle' : 'clock'}
                     size={20}
-                    color={isOnline ? theme.colors.white : theme.colors.subtext}
+                    color={isOnline ? theme.colors.success : theme.colors.subtext}
                   />
                 </View>
 
@@ -214,8 +214,10 @@ export function ProviderHomeScreen() {
                   </AppText>
                   <AppText variant="caption" tone="subtext">
                     {isOnline
-                      ? 'Hệ thống đang định vị GPS để điều phối yêu cầu cứu hộ gần bạn.'
-                      : 'Bật trạng thái sẵn sàng để nhận yêu cầu cứu hộ mới.'}
+                      ? 'Bạn đang trực tuyến và có thể nhận yêu cầu cứu hộ mới phù hợp bán kính.'
+                      : isApproved
+                        ? 'Bật công tắc bên cạnh để cập nhật GPS và bắt đầu nhận yêu cầu mới.'
+                        : 'Chỉ hồ sơ Đã phê duyệt (APPROVED) mới được phép bật nhận đơn.'}
                   </AppText>
                 </View>
 
@@ -226,7 +228,7 @@ export function ProviderHomeScreen() {
                     void handleToggleOnline(val);
                   }}
                   trackColor={{
-                    false: theme.colors.border,
+                    false: '#cfd8dc',
                     true: theme.colors.success,
                   }}
                   thumbColor={theme.colors.white}
@@ -234,35 +236,41 @@ export function ProviderHomeScreen() {
                 />
               </View>
 
-              <View
-                style={[
-                  styles.gpsBox,
-                  {
-                    backgroundColor: theme.colors.white,
-                    borderColor: theme.colors.border,
-                    borderRadius: theme.radii.default,
-                  },
-                ]}
-              >
+              <View style={[styles.gpsBar, { borderTopColor: theme.colors.borderSubtle }]}>
                 <View style={styles.gpsInfoRow}>
                   <Feather
-                    name="map-pin"
+                    name="crosshair"
                     size={15}
                     color={
                       isOnline
                         ? gpsState.isStale
-                          ? theme.colors.warning
+                          ? theme.colors.warningText
                           : theme.colors.success
                         : theme.colors.subtext
                     }
                   />
-                  <AppText variant="caption" style={styles.flex1}>
+                  <AppText
+                    variant="caption"
+                    weight={
+                      isOnline && (gpsState.lastSyncedAtMs || gpsState.isStale)
+                        ? theme.fontWeights.bold
+                        : theme.fontWeights.regular
+                    }
+                    style={{
+                      flex: 1,
+                      color: isOnline
+                        ? gpsState.lastSyncedAtMs && !gpsState.isStale
+                          ? theme.colors.success
+                          : theme.colors.warningText
+                        : theme.colors.subtext,
+                    }}
+                  >
                     {isOnline
                       ? gpsState.syncing
-                        ? 'Đang đồng bộ vị trí GPS...'
+                        ? 'Đang lấy mẫu GPS...'
                         : gpsState.lastSyncedAtMs
                           ? `GPS cập nhật lúc ${formatTimeClock(gpsState.lastSyncedAtMs)} · Sai số ~${Math.round(gpsState.accuracyM ?? 0)} m`
-                          : 'Chưa có tín hiệu GPS mới.'
+                          : 'Đang chờ tọa độ GPS hợp lệ...'
                       : 'GPS chỉ cập nhật khi bạn bật nhận đơn (độ chính xác ≤ 200 m).'}
                   </AppText>
                 </View>
@@ -636,6 +644,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
+  statusCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
   statusIconBox: {
     width: 40,
     height: 40,
@@ -646,9 +662,9 @@ const styles = StyleSheet.create({
   flex1: {
     flex: 1,
   },
-  gpsBox: {
-    borderWidth: 1,
-    padding: 10,
+  gpsBar: {
+    borderTopWidth: 1,
+    paddingTop: 10,
     gap: 8,
   },
   gpsInfoRow: {

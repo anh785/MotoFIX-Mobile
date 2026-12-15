@@ -9,7 +9,6 @@ import {
   Button,
   Card,
   Dialog,
-  Divider,
   ErrorState,
   Input,
   LoadingScreen,
@@ -238,6 +237,7 @@ export function ProviderJobDetailScreen() {
           }
         />
       }
+      overlay={<FlowChatWidget booking={booking} role="PROVIDER" initialOpen={chat === '1'} />}
       scrollProps={{
         refreshControl: (
           <RefreshControl
@@ -253,7 +253,7 @@ export function ProviderJobDetailScreen() {
       }}
     >
       <View style={styles.container}>
-        <BookingFlowHeader booking={booking} />
+        <BookingFlowHeader booking={booking} role="PROVIDER" />
 
         {isProviderSelectedStatus(booking.status) ? (
           <>
@@ -369,7 +369,9 @@ export function ProviderJobDetailScreen() {
             {quotes.length > 0 ? (
               <Button
                 title={`Lịch sử báo giá (${quotes.length})`}
-                variant="ghost"
+                variant="secondary"
+                size="sm"
+                leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
                 onPress={() => setQuoteHistoryOpen(true)}
                 fullWidth
               />
@@ -437,7 +439,9 @@ export function ProviderJobDetailScreen() {
             {quotes.length > 0 ? (
               <Button
                 title={`Lịch sử báo giá (${quotes.length})`}
-                variant="ghost"
+                variant="secondary"
+                size="sm"
+                leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
                 onPress={() => setQuoteHistoryOpen(true)}
                 fullWidth
               />
@@ -511,35 +515,58 @@ export function ProviderJobDetailScreen() {
 
         {booking.status === 'COMPLETED' ? (
           <View style={styles.stack}>
-            <Card padding="md" style={styles.card}>
-              <AppText variant="h3" tone="success">
+            <Card padding="md" style={styles.doneStateCard}>
+              <View
+                style={[
+                  styles.doneCircle,
+                  { backgroundColor: theme.colors.successLight },
+                ]}
+              >
+                <Feather name="check-circle" size={34} color={theme.colors.success} />
+              </View>
+              <AppText variant="h2" tone="success" align="center">
                 Đã hoàn thành sửa chữa
               </AppText>
-              <Divider />
-              <View style={styles.rowBetween}>
-                <AppText variant="body" tone="subtext">
-                  Tổng tiền đã nhận
-                </AppText>
-                <AppText variant="h3" tone="success">
-                  {formatVnd(activeTotalAmount)}
-                </AppText>
+              <AppText variant="caption" tone="subtext" align="center">
+                Đơn cứu hộ đã xác nhận thanh toán và hoàn tất.
+              </AppText>
+
+              <View
+                style={[
+                  styles.doneSummaryBox,
+                  {
+                    backgroundColor: theme.colors.successLight,
+                    borderColor: theme.colors.successBorder,
+                    borderRadius: theme.radii.default,
+                  },
+                ]}
+              >
+                <View style={styles.rowBetween}>
+                  <AppText variant="body" tone="subtext">
+                    Tổng tiền đã nhận
+                  </AppText>
+                  <AppText variant="h3" tone="success">
+                    {formatVnd(activeTotalAmount)}
+                  </AppText>
+                </View>
+                <View style={styles.rowBetween}>
+                  <AppText variant="body" tone="subtext">
+                    Phương thức nhận tiền
+                  </AppText>
+                  <AppText variant="bodyMedium" weight={theme.fontWeights.semibold}>
+                    {formatPaymentMethodLabel(booking.paymentMethod)}
+                  </AppText>
+                </View>
+                <View style={styles.rowBetween}>
+                  <AppText variant="body" tone="subtext">
+                    Thời điểm xác nhận
+                  </AppText>
+                  <AppText variant="caption" tone="subtext">
+                    {formatBackendDateTime(booking.completedAt ?? booking.updatedAt)}
+                  </AppText>
+                </View>
               </View>
-              <View style={styles.rowBetween}>
-                <AppText variant="body" tone="subtext">
-                  Phương thức nhận tiền
-                </AppText>
-                <AppText variant="bodyMedium" weight={theme.fontWeights.semibold}>
-                  {formatPaymentMethodLabel(booking.paymentMethod)}
-                </AppText>
-              </View>
-              <View style={styles.rowBetween}>
-                <AppText variant="body" tone="subtext">
-                  Thời điểm xác nhận
-                </AppText>
-                <AppText variant="caption" tone="subtext">
-                  {formatBackendDateTime(booking.completedAt ?? booking.updatedAt)}
-                </AppText>
-              </View>
+
               <Button
                 title="Xem doanh thu"
                 onPress={() => router.replace('/provider/revenue')}
@@ -550,6 +577,8 @@ export function ProviderJobDetailScreen() {
               <Button
                 title={`Lịch sử báo giá (${quotes.length})`}
                 variant="secondary"
+                size="sm"
+                leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
                 onPress={() => setQuoteHistoryOpen(true)}
                 fullWidth
               />
@@ -558,22 +587,37 @@ export function ProviderJobDetailScreen() {
         ) : null}
 
         {booking.status === 'CANCELLED' ? (
-          <Card padding="md" style={styles.card}>
-            <AppText variant="h3" tone="error">
-              Công việc đã hủy
-            </AppText>
-            <AppText variant="body" tone="subtext">
-              Đơn cứu hộ này đã được hủy và không thể tiếp tục thực hiện.
-            </AppText>
-            {quotes.length > 0 ? (
-              <Button
-                title={`Lịch sử báo giá (${quotes.length})`}
-                variant="secondary"
-                onPress={() => setQuoteHistoryOpen(true)}
-                fullWidth
-              />
-            ) : null}
-          </Card>
+          <View style={styles.stack}>
+            <View
+              style={[
+                styles.quietBox,
+                {
+                  borderColor: theme.colors.border,
+                  backgroundColor: theme.colors.white,
+                  borderRadius: theme.radii.md,
+                },
+              ]}
+            >
+              <Feather name="x-circle" size={32} color={theme.colors.error} />
+              <AppText variant="h3" tone="error" align="center">
+                Công việc đã hủy
+              </AppText>
+              <AppText variant="body" tone="subtext" align="center">
+                Đơn cứu hộ này đã được hủy và kết thúc.
+              </AppText>
+              {quotes.length > 0 ? (
+                <Button
+                  title={`Lịch sử báo giá (${quotes.length})`}
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Feather name="clock" size={14} color={theme.colors.primaryDark} />}
+                  onPress={() => setQuoteHistoryOpen(true)}
+                  fullWidth
+                />
+              ) : null}
+            </View>
+            {acceptedQuote ? <QuoteCard quote={acceptedQuote} /> : null}
+          </View>
         ) : null}
 
         {canCancel ? (
@@ -592,8 +636,6 @@ export function ProviderJobDetailScreen() {
           fullWidth
         />
       </View>
-
-      <FlowChatWidget booking={booking} role="PROVIDER" initialOpen={chat === '1'} />
 
       <QuoteHistoryModal
         visible={quoteHistoryOpen}
@@ -748,7 +790,31 @@ const styles = StyleSheet.create({
   },
   container: {
     gap: 14,
-    paddingBottom: 24,
+    paddingBottom: 92,
+  },
+  doneStateCard: {
+    alignItems: 'center',
+    gap: 10,
+  },
+  doneCircle: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  doneSummaryBox: {
+    width: '100%',
+    borderWidth: 1,
+    padding: 12,
+    gap: 8,
+  },
+  quietBox: {
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    padding: 16,
+    alignItems: 'center',
+    gap: 10,
   },
   stack: {
     gap: 12,

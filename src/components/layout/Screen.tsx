@@ -18,6 +18,7 @@ export interface ScreenProps {
   padded?: boolean;
   edges?: Edge[];
   header?: ReactNode;
+  overlay?: ReactNode;
   keyboardAvoiding?: boolean;
   contentContainerStyle?: StyleProp<ViewStyle>;
   scrollProps?: Omit<ScrollViewProps, 'contentContainerStyle'>;
@@ -27,6 +28,7 @@ export interface ScreenProps {
  * Standard MotoFIX Mobile screen wrapper:
  * - Handles SafeArea edges natively.
  * - Handles KeyboardAvoidingView for forms.
+ * - Optional `overlay` renders fixed floating UI (e.g., FlowChatWidget) outside ScrollView.
  * - Intentionally has NO Footer (Footer is completely removed on Mobile per Phase 01 spec).
  */
 export function Screen({
@@ -35,6 +37,7 @@ export function Screen({
   padded = true,
   edges = ['top', 'bottom', 'left', 'right'],
   header,
+  overlay,
   keyboardAvoiding = true,
   contentContainerStyle,
   scrollProps,
@@ -84,6 +87,7 @@ export function Screen({
     >
       {header}
       {body}
+      {overlay}
     </SafeAreaView>
   );
 }

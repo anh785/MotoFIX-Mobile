@@ -1,7 +1,16 @@
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  Animated,
+  Image,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
 import { Header, Screen } from '@/components/layout';
 import { MotoFixMap } from '@/components/map/MotoFixMap';
@@ -9,7 +18,6 @@ import {
   AppText,
   Avatar,
   Button,
-  Card,
   Dialog,
   Divider,
   ErrorState,
@@ -217,6 +225,70 @@ export function BookingSearchingScreen({
   const triggerSearchRound = useTriggerSearchRoundMutation(booking.id);
   const cancelBooking = useCancelBookingMutation(booking.id);
 
+  const { height: windowHeight } = useWindowDimensions();
+  const [layoutHeight, setLayoutHeight] = useState(() => Math.max(460, windowHeight - 160));
+  const [sheetExpanded, setSheetExpanded] = useState(false);
+
+  const collapsedHeight = Math.round(layoutHeight * 0.48);
+  const expandedHeight = Math.round(layoutHeight * 0.94);
+  const [sheetHeightAnim] = useState(
+    () => new Animated.Value(Math.round((windowHeight - 160) * 0.48)),
+  );
+  const dragStartHeightRef = useRef(collapsedHeight);
+  const currentSheetHeightRef = useRef(collapsedHeight);
+  const touchStartYRef = useRef(0);
+
+  useEffect(() => {
+    const target = sheetExpanded ? expandedHeight : collapsedHeight;
+    currentSheetHeightRef.current = target;
+    sheetHeightAnim.setValue(target);
+  }, [collapsedHeight, expandedHeight, sheetExpanded, sheetHeightAnim]);
+
+  const onSheetHandleGrant = (event: { nativeEvent: { pageY: number } }) => {
+    dragStartHeightRef.current = currentSheetHeightRef.current;
+    touchStartYRef.current = event.nativeEvent.pageY;
+  };
+
+  const onSheetHandleMove = (event: { nativeEvent: { pageY: number } }) => {
+    const dy = event.nativeEvent.pageY - touchStartYRef.current;
+    const next = Math.min(
+      expandedHeight,
+      Math.max(Math.round(layoutHeight * 0.34), dragStartHeightRef.current - dy),
+    );
+    currentSheetHeightRef.current = next;
+    sheetHeightAnim.setValue(next);
+  };
+
+  const onSheetHandleRelease = (event: { nativeEvent: { pageY: number } }) => {
+    const dy = event.nativeEvent.pageY - touchStartYRef.current;
+    const nextExp =
+      Math.abs(dy) < 8
+        ? !sheetExpanded
+        : Math.abs(dy) >= 28
+          ? dy < 0
+          : sheetExpanded;
+    const target = nextExp ? expandedHeight : collapsedHeight;
+    setSheetExpanded(nextExp);
+    currentSheetHeightRef.current = target;
+    Animated.spring(sheetHeightAnim, {
+      toValue: target,
+      useNativeDriver: false,
+      bounciness: 3,
+      speed: 14,
+    }).start();
+  };
+
+  const onSheetHandleTerminate = () => {
+    const target = sheetExpanded ? expandedHeight : collapsedHeight;
+    currentSheetHeightRef.current = target;
+    Animated.spring(sheetHeightAnim, {
+      toValue: target,
+      useNativeDriver: false,
+      bounciness: 3,
+      speed: 14,
+    }).start();
+  };
+
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [detailOffer, setDetailOffer] = useState<BookingOfferSummary | null>(null);
@@ -330,6 +402,8 @@ export function BookingSearchingScreen({
 
   return (
     <Screen
+      scroll={false}
+      padded={false}
       header={
         <Header
           title="Đang tìm thợ"
@@ -347,15 +421,14 @@ export function BookingSearchingScreen({
         />
       }
     >
-      <View style={styles.container}>
+      <View style={styles.screenRoot}>
         {/* Numbered 5-step Progress Bar (matches FE .flowStepBar) */}
         <View
           style={[
             styles.flowStepBar,
             {
               backgroundColor: theme.colors.white,
-              borderColor: theme.colors.border,
-              borderRadius: theme.radii.default,
+              borderBottomColor: theme.colors.border,
             },
           ]}
         >
@@ -399,22 +472,23 @@ export function BookingSearchingScreen({
           })}
         </View>
 
-        {/* Mapbox Map with Dynamic Radius Circle & Floating Status Banner */}
+        {/* Full-bleed Map + Draggable Bottom Sheet (matches FE .searchLayout) */}
         <View
-          style={[
-            styles.mapCard,
-            {
-              borderColor: theme.colors.border,
-              borderRadius: theme.radii.default,
-            },
-          ]}
+          style={styles.searchLayout}
+          onLayout={(evt) => {
+            const h = Math.round(evt.nativeEvent.layout.height);
+            if (h > 200 && Math.abs(h - layoutHeight) > 8) {
+              setLayoutHeight(h);
+            }
+          }}
         >
           <MotoFixMap
             marker={{ latitude: booking.latitude, longitude: booking.longitude }}
             radiusKm={currentRadiusKm}
             interactiveMarker={false}
-            style={styles.mapHeight}
+            style={styles.fullMap}
           />
+
           <View
             style={[
               styles.searchBanner,
@@ -441,27 +515,63 @@ export function BookingSearchingScreen({
               </AppText>
             </View>
           </View>
-        </View>
 
-        {/* Main Sheet Card (matches FE .searchSheet) */}
-        <Card padding="sm" style={styles.sheetCard}>
-          <View style={[styles.sheetHeader, { borderBottomColor: theme.colors.borderSubtle }]}>
-            <View style={styles.flex1}>
-              <AppText variant="h3" weight={theme.fontWeights.extrabold}>
-                {acceptedOffers.length > 0 ? 'Thợ đã đồng ý' : 'Đang tìm thợ...'}
-              </AppText>
-              <AppText variant="caption" tone="subtext" numberOfLines={1}>
-                {vehicleTitle} · {booking.address || 'Theo tọa độ GPS'}
-              </AppText>
+          <Animated.View
+            style={[
+              styles.draggableSheet,
+              theme.shadows.lg,
+              {
+                height: sheetHeightAnim,
+                backgroundColor: theme.colors.white,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            {/* 44px Drag Handle matching FE .sheetHandle */}
+            <View
+              onStartShouldSetResponder={() => true}
+              onMoveShouldSetResponder={() => true}
+              onResponderGrant={onSheetHandleGrant}
+              onResponderMove={onSheetHandleMove}
+              onResponderRelease={onSheetHandleRelease}
+              onResponderTerminate={onSheetHandleTerminate}
+              accessibilityRole="adjustable"
+              accessibilityLabel="Kéo để mở rộng hoặc thu gọn bảng tìm thợ"
+              style={styles.sheetHandle}
+            >
+              <View
+                style={[styles.handlePill, { backgroundColor: theme.colors.primaryBorder }]}
+              />
+              <Feather
+                name={sheetExpanded ? 'chevron-down' : 'chevron-up'}
+                size={15}
+                color={theme.colors.subtext}
+              />
             </View>
-            <Button
-              title="Hủy đơn"
-              variant="danger"
-              size="sm"
-              disabled={cancelBooking.isPending}
-              onPress={() => setCancelOpen(true)}
-            />
-          </View>
+
+            <View style={[styles.sheetHeader, { borderBottomColor: theme.colors.borderSubtle }]}>
+              <View style={styles.flex1}>
+                <AppText variant="h3" weight={theme.fontWeights.extrabold}>
+                  {acceptedOffers.length > 0 ? 'Thợ đã đồng ý' : 'Đang tìm thợ...'}
+                </AppText>
+                <AppText variant="caption" tone="subtext" numberOfLines={1}>
+                  {vehicleTitle} · {booking.address || 'Theo tọa độ GPS'}
+                </AppText>
+              </View>
+              <Button
+                title="Hủy đơn"
+                variant="danger"
+                size="sm"
+                onPress={() => setCancelOpen(true)}
+              />
+            </View>
+
+            <ScrollView
+              style={styles.sheetScroll}
+              contentContainerStyle={styles.sheetScrollContent}
+              nestedScrollEnabled
+              showsVerticalScrollIndicator={false}
+            >
 
           {/* Request Summary Strip */}
           <View
@@ -762,11 +872,13 @@ export function BookingSearchingScreen({
             accessibilityRole="button"
             style={styles.sheetFooterLink}
           >
-            <AppText variant="caption" tone="primary" weight={theme.fontWeights.bold}>
-              Về trang Đơn của tôi
-            </AppText>
-          </Pressable>
-        </Card>
+              <AppText variant="caption" tone="primary" weight={theme.fontWeights.bold}>
+                Về trang Đơn của tôi
+              </AppText>
+            </Pressable>
+            </ScrollView>
+          </Animated.View>
+        </View>
       </View>
 
       {/* Request Summary Modal */}
@@ -920,16 +1032,15 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
   },
-  container: {
-    gap: 12,
-    paddingBottom: 24,
+  screenRoot: {
+    flex: 1,
   },
   flowStepBar: {
     flexDirection: 'row',
     gap: 4,
     paddingHorizontal: 10,
     paddingVertical: 10,
-    borderWidth: 1,
+    borderBottomWidth: 1,
   },
   flowStep: {
     flex: 1,
@@ -944,36 +1055,70 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  mapCard: {
-    borderWidth: 1,
-    overflow: 'hidden',
+  searchLayout: {
+    flex: 1,
     position: 'relative',
   },
-  mapHeight: {
-    height: 230,
+  fullMap: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    height: undefined,
   },
   searchBanner: {
     position: 'absolute',
-    top: 10,
-    left: 10,
-    right: 10,
+    top: 12,
+    left: 12,
+    right: 12,
     borderWidth: 1,
     paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    zIndex: 8,
   },
-  sheetCard: {
-    gap: 12,
+  draggableSheet: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderTopLeftRadius: 14,
+    borderTopRightRadius: 14,
+    borderTopWidth: 1,
+    zIndex: 12,
+    overflow: 'hidden',
+  },
+  sheetHandle: {
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    paddingTop: 6,
+  },
+  handlePill: {
+    width: 44,
+    height: 4,
+    borderRadius: 99,
   },
   sheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
+    paddingHorizontal: 14,
     paddingBottom: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  sheetScroll: {
+    flex: 1,
+  },
+  sheetScrollContent: {
+    padding: 14,
+    gap: 12,
+    paddingBottom: 24,
   },
   sheetBooking: {
     borderWidth: 1,

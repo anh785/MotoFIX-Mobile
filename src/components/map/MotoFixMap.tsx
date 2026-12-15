@@ -19,6 +19,9 @@ export interface MotoFixMapProps {
   marker?: MapCoordinate | null;
   secondaryMarker?: MapCoordinate | null;
   routeCoordinates?: [number, number][] | null;
+  followSecondary?: boolean;
+  fitTrigger?: number;
+  onUserDrag?: () => void;
   interactiveMarker?: boolean;
   radiusKm?: number | null;
   locating?: boolean;
@@ -81,6 +84,9 @@ export function MotoFixMap({
   marker,
   secondaryMarker,
   routeCoordinates,
+  followSecondary = false,
+  fitTrigger = 0,
+  onUserDrag,
   interactiveMarker = false,
   radiusKm,
   locating = false,
@@ -92,6 +98,8 @@ export function MotoFixMap({
   const cameraRef = useRef<Mapbox.Camera>(null);
   const annotationRef = useRef<Mapbox.PointAnnotation>(null);
   const secondaryAnnotationRef = useRef<Mapbox.PointAnnotation>(null);
+  const hasFittedDualRef = useRef(false);
+  const lastFitTriggerRef = useRef(fitTrigger);
   const [mapError, setMapError] = useState(false);
   const [mapLoaded, setMapLoaded] = useState(false);
 
@@ -104,10 +112,18 @@ export function MotoFixMap({
     markerLat != null && markerLng != null ? [markerLng, markerLat] : DEFAULT_CENTER;
   const zoomLevel = markerLat != null && markerLng != null ? getZoomForRadius(radiusKm) : 13;
 
+  // Effect 1: Fit bounds on initial dual-marker appearance, explicit fitTrigger, or single-marker change
   useEffect(() => {
     if (!mapLoaded) return;
     try {
-      if (markerLat != null && markerLng != null && secLat != null && secLng != null) {
+      const hasDual = markerLat != null && markerLng != null && secLat != null && secLng != null;
+      const triggerChanged = fitTrigger !== lastFitTriggerRef.current;
+      if (triggerChanged) {
+        lastFitTriggerRef.current = fitTrigger;
+      }
+
+      if (hasDual && (!hasFittedDualRef.current || triggerChanged)) {
+        hasFittedDualRef.current = true;
         const minLng = Math.min(markerLng, secLng);
         const maxLng = Math.max(markerLng, secLng);
         const minLat = Math.min(markerLat, secLat);
@@ -116,13 +132,15 @@ export function MotoFixMap({
           cameraRef.current?.fitBounds(
             [maxLng, maxLat],
             [minLng, minLat],
-            [48, 48, 48, 48],
-            600,
+            [52, 52, 52, 52],
+            550,
           );
           return;
         }
       }
-      if (markerLat != null && markerLng != null) {
+
+      if (!hasDual && markerLat != null && markerLng != null) {
+        hasFittedDualRef.current = false;
         cameraRef.current?.setCamera({
           centerCoordinate: [markerLng, markerLat],
           zoomLevel: getZoomForRadius(radiusKm),
@@ -132,7 +150,18 @@ export function MotoFixMap({
     } catch {
       // Ignore camera transition if map unmounted mid-animation
     }
-  }, [mapLoaded, markerLat, markerLng, secLat, secLng, radiusKm]);
+  }, [mapLoaded, markerLat, markerLng, secLat, secLng, radiusKm, fitTrigger]);
+
+  // Effect 2: Follow secondary marker smoothly without re-zooming or resetting bounds
+  useEffect(() => {
+    if (!mapLoaded || !followSecondary || !hasFittedDualRef.current) return;
+    if (secLat == null || secLng == null) return;
+    try {
+      cameraRef.current?.moveTo([secLng, secLat], 450);
+    } catch {
+      // Ignore transient camera move error
+    }
+  }, [mapLoaded, followSecondary, secLat, secLng]);
 
   const radiusGeoJson = useMemo(() => {
     if (markerLat == null || markerLng == null || !radiusKm || radiusKm <= 0) return null;
@@ -179,6 +208,11 @@ export function MotoFixMap({
         onDidFinishLoadingMap={() => {
           setMapError(false);
           setMapLoaded(true);
+        }}
+        onCameraChanged={(state) => {
+          if (state?.gestures?.isGestureActive) {
+            onUserDrag?.();
+          }
         }}
         onPress={(feature) => {
           if (!interactiveMarker || !onSelectCoordinate) return;

@@ -37,6 +37,7 @@ import {
   useReviseQuoteMutation,
   useRollbackQuoteMutation,
 } from '@/features/bookings/hooks/useBookingFlow';
+import { FlowChatWidget } from '@/features/chat/components/FlowChatWidget';
 import { useAppTheme } from '@/theme';
 import { isProviderSelectedStatus, type PaymentMethod } from '@/types/booking';
 import {
@@ -51,7 +52,7 @@ import {
 import { formatBackendDateTime, formatPaymentMethodLabel, formatVnd } from '@/utils/formatters';
 
 export function ProviderJobDetailScreen() {
-  const { bookingId } = useLocalSearchParams<{ bookingId: string }>();
+  const { bookingId, chat } = useLocalSearchParams<{ bookingId: string; chat?: string }>();
   const { theme } = useAppTheme();
   const { showToast } = useToast();
   const router = useRouter();
@@ -276,8 +277,10 @@ export function ProviderJobDetailScreen() {
               routeData={routeQuery.data}
               routeLoading={routeQuery.isFetching}
               routeError={routeQuery.error}
+              cooldownSecondsLeft={routeQuery.cooldownSecondsLeft}
+              rateLimitNotice={routeQuery.rateLimitNotice}
               onRefreshRoute={() => {
-                void routeQuery.refetch();
+                void routeQuery.refreshRoute();
               }}
               title="Xem trước tuyến đường"
             />
@@ -304,11 +307,19 @@ export function ProviderJobDetailScreen() {
             <BookingTrackingPanel
               customerCoord={{ latitude: booking.latitude, longitude: booking.longitude }}
               providerLocation={locationQuery.data}
+              isLocationStale={locationQuery.isLocationStale}
+              locationLoading={locationQuery.isFetching}
+              locationError={locationQuery.error}
+              onRefreshLocation={() => {
+                void locationQuery.refetch();
+              }}
               routeData={routeQuery.data}
               routeLoading={routeQuery.isFetching}
               routeError={routeQuery.error}
+              cooldownSecondsLeft={routeQuery.cooldownSecondsLeft}
+              rateLimitNotice={routeQuery.rateLimitNotice}
               onRefreshRoute={() => {
-                void routeQuery.refetch();
+                void routeQuery.refreshRoute();
               }}
             />
           </>
@@ -581,6 +592,8 @@ export function ProviderJobDetailScreen() {
           fullWidth
         />
       </View>
+
+      <FlowChatWidget booking={booking} role="PROVIDER" initialOpen={chat === '1'} />
 
       <QuoteHistoryModal
         visible={quoteHistoryOpen}

@@ -2,6 +2,7 @@ import { Stack } from 'expo-router';
 import { useEffect } from 'react';
 import { AuthGuard, RoleGuard } from '@/components/guards';
 import { useActiveBooking, useActiveBookingSync } from '@/features/bookings/hooks/useActiveBooking';
+import { useRealtimeNotifications } from '@/features/notifications/hooks/useRealtimeNotifications';
 import {
   isNonTerminalActiveBooking,
   useProviderProfile,
@@ -17,7 +18,8 @@ function ProviderRuntimeBridge() {
   const activeBooking = activeBookingQuery.data;
 
   useProviderRealtimeSync(profile?.id);
-  useActiveBookingSync();
+  useActiveBookingSync(activeBooking?.id);
+  useRealtimeNotifications({ booking: activeBooking });
 
   const shouldTrackGps =
     profile?.approvalStatus === 'APPROVED' &&

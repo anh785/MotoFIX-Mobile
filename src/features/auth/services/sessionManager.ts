@@ -1,6 +1,10 @@
 import { ApiError, normalizeApiError } from '@/api/errorHandler';
 import { registerHttpAuthHooks, type RefreshTokenHandler } from '@/api/httpClient';
 import { clearPrivateQueryCache } from '@/api/queryClient';
+import { useRescueDraftStore } from '@/features/bookings/stores/rescueDraftStore';
+import { useChatStore } from '@/features/chat/services/chatStore';
+import { useNotificationStore } from '@/features/notifications/store/notificationStore';
+import { providerLocationService } from '@/features/provider/services/providerLocationService';
 import { wsClient } from '@/services/wsClient';
 import { useAuthStore } from '@/stores/authStore';
 import type {
@@ -107,6 +111,13 @@ export async function refreshSessionSingleFlight(): Promise<string | null> {
   return outcome.ok ? outcome.token : null;
 }
 
+function resetTransientFeatureState(): void {
+  providerLocationService.stopTracking();
+  useChatStore.getState().resetChatState();
+  useNotificationStore.getState().resetNotifications();
+  useRescueDraftStore.getState().resetDraft();
+}
+
 // Wire Phase 02 auth hooks into centralized Axios httpClient and Phase 03 WS client
 registerHttpAuthHooks({
   refreshToken: refreshSessionDetailed,
@@ -114,6 +125,7 @@ registerHttpAuthHooks({
     void wsClient.disconnect(true);
     void clearStoredRefreshToken();
     clearPrivateQueryCache();
+    resetTransientFeatureState();
   },
 });
 
@@ -172,6 +184,7 @@ export async function performLogin(payload: LoginRequest): Promise<MobileLoginRe
   });
 
   clearPrivateQueryCache();
+  resetTransientFeatureState();
   await setStoredRefreshToken(response.refreshToken);
   useAuthStore.getState().setSession(response.accessToken, response.user);
   wsClient.connect();
@@ -197,6 +210,7 @@ export async function performLogout(): Promise<void> {
   await wsClient.disconnect(true);
   await clearStoredRefreshToken();
   clearPrivateQueryCache();
+  resetTransientFeatureState();
   useAuthStore.getState().clearSession();
 }
 
@@ -205,6 +219,7 @@ export async function performChangePassword(payload: ChangePasswordRequest): Pro
   await wsClient.disconnect(true);
   await clearStoredRefreshToken();
   clearPrivateQueryCache();
+  resetTransientFeatureState();
   useAuthStore.getState().clearSession();
   return response.message;
 }
@@ -223,7 +238,8 @@ export async function performSwitchRole(targetRole: SwitchableRole): Promise<Swi
     response.currentRole?.toUpperCase() === 'PROVIDER' ? 'PROVIDER' : 'CUSTOMER';
 
   clearPrivateQueryCache();
+  resetTransientFeatureState();
   useAuthStore.getState().updateRoleSession(response.token, nextRole);
-  void wsClient.reconnectWithNewToken();
+  await wsClient.reconnectWithNewToken();
   return response;
 }

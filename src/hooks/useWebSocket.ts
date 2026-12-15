@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { wsClient, type StompMessageHandler, type WsConnectionStatus } from '@/services/wsClient';
 
 export function useWebSocketStatus(): WsConnectionStatus {
@@ -16,8 +16,16 @@ export function useWebSocketSubscription(
   handler: StompMessageHandler,
   enabled = true,
 ): void {
+  const handlerRef = useRef(handler);
+
+  useEffect(() => {
+    handlerRef.current = handler;
+  }, [handler]);
+
   useEffect(() => {
     if (!enabled || !destination) return;
-    return wsClient.subscribe(destination, handler);
-  }, [destination, handler, enabled]);
+    return wsClient.subscribe(destination, (message) => {
+      handlerRef.current(message);
+    });
+  }, [destination, enabled]);
 }

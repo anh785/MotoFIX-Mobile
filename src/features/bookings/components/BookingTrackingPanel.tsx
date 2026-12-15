@@ -1,12 +1,18 @@
 import { Feather } from '@expo/vector-icons';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
 import { MotoFixMap } from '@/components/map/MotoFixMap';
-import { AppText, Button, Card } from '@/components/ui';
+import { AppText, Button, Card, StatusBadge } from '@/components/ui';
+import { useWebSocketStatus } from '@/hooks/useWebSocket';
 import { useAppTheme } from '@/theme';
 import type { BookingProviderLocationResponse, BookingRouteResponse } from '@/types/booking';
-import { formatDistanceMeters, formatRouteDuration, formatTimeClock, parseBackendDateTime } from '@/utils/formatters';
+import {
+  formatDistanceMeters,
+  formatRouteDuration,
+  formatTimeClock,
+  parseBackendDateTime,
+} from '@/utils/formatters';
 
 function parseRouteCoordinates(
   geometry: BookingRouteResponse['geometry'],
@@ -38,9 +44,15 @@ function parseRouteCoordinates(
 export interface BookingTrackingPanelProps {
   customerCoord: { latitude: number; longitude: number };
   providerLocation?: BookingProviderLocationResponse | null;
+  isLocationStale?: boolean;
+  locationLoading?: boolean;
+  locationError?: unknown;
+  onRefreshLocation?: () => void;
   routeData?: BookingRouteResponse | null;
   routeLoading?: boolean;
   routeError?: unknown;
+  cooldownSecondsLeft?: number;
+  rateLimitNotice?: string | null;
   onRefreshRoute?: () => void;
   title?: string;
 }
@@ -48,23 +60,23 @@ export interface BookingTrackingPanelProps {
 export function BookingTrackingPanel({
   customerCoord,
   providerLocation,
+  isLocationStale = false,
+  locationLoading = false,
+  locationError,
+  onRefreshLocation,
   routeData,
   routeLoading = false,
   routeError,
+  cooldownSecondsLeft = 0,
+  rateLimitNotice,
   onRefreshRoute,
   title = 'Theo dõi tuyến đường di chuyển',
 }: BookingTrackingPanelProps) {
   const { theme } = useAppTheme();
+  const wsStatus = useWebSocketStatus();
   const [stepsExpanded, setStepsExpanded] = useState(false);
-  const [cooldownSec, setCooldownSec] = useState(0);
-
-  useEffect(() => {
-    if (cooldownSec <= 0) return;
-    const id = setInterval(() => {
-      setCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => clearInterval(id);
-  }, [cooldownSec]);
+  const [followProvider, setFollowProvider] = useState(true);
+  const [fitTrigger, setFitTrigger] = useState(0);
 
   const routeCoordinates = useMemo(
     () => parseRouteCoordinates(routeData?.geometry ?? null),
@@ -72,14 +84,16 @@ export function BookingTrackingPanel({
   );
 
   const secondaryMarker =
-    providerLocation && Number.isFinite(providerLocation.latitude) && Number.isFinite(providerLocation.longitude)
+    providerLocation &&
+    Number.isFinite(providerLocation.latitude) &&
+    Number.isFinite(providerLocation.longitude)
       ? { latitude: providerLocation.latitude, longitude: providerLocation.longitude }
       : null;
 
   const updatedAtMs = parseBackendDateTime(
     providerLocation?.recordedAt ?? providerLocation?.updatedAt,
   );
-  const isStale = providerLocation?.stale ?? false;
+  const effectiveStale = isLocationStale || Boolean(providerLocation?.stale);
   const distanceLabel = formatDistanceMeters(routeData?.distanceM);
   const durationLabel =
     routeData?.estimatedArrivalMinutes != null && routeData.estimatedArrivalMinutes > 0
@@ -87,11 +101,16 @@ export function BookingTrackingPanel({
       : formatRouteDuration(routeData?.durationSeconds);
   const steps = routeData?.steps ?? [];
 
-  const handleRefreshPress = () => {
-    if (!onRefreshRoute || cooldownSec > 0 || routeLoading) return;
-    setCooldownSec(30);
-    onRefreshRoute();
-  };
+  const isWsOffline = wsStatus === 'reconnecting' || wsStatus === 'disconnected';
+  const statusBadge = isWsOffline
+    ? { label: 'Đang đồng bộ lại kết nối', tone: 'warning' as const }
+    : effectiveStale
+      ? { label: 'Tín hiệu GPS cũ', tone: 'warning' as const }
+      : providerLocation
+        ? { label: 'GPS đang cập nhật', tone: 'success' as const }
+        : locationLoading
+          ? { label: 'Đang lấy GPS thợ...', tone: 'info' as const }
+          : { label: 'Chờ tín hiệu GPS', tone: 'neutral' as const };
 
   return (
     <Card padding="md" style={styles.card}>
@@ -99,16 +118,7 @@ export function BookingTrackingPanel({
         <AppText variant="h3" style={styles.flex1}>
           {title}
         </AppText>
-        {onRefreshRoute ? (
-          <Button
-            title={cooldownSec > 0 ? `Làm mới (${cooldownSec}s)` : 'Làm mới tuyến'}
-            variant="secondary"
-            size="sm"
-            loading={routeLoading}
-            disabled={cooldownSec > 0}
-            onPress={handleRefreshPress}
-          />
-        ) : null}
+        <StatusBadge label={statusBadge.label} tone={statusBadge.tone} dot />
       </View>
 
       <View
@@ -121,8 +131,50 @@ export function BookingTrackingPanel({
           marker={customerCoord}
           secondaryMarker={secondaryMarker}
           routeCoordinates={routeCoordinates}
+          followSecondary={followProvider}
+          fitTrigger={fitTrigger}
+          onUserDrag={() => setFollowProvider(false)}
           style={styles.map}
         />
+      </View>
+
+      <View style={styles.controlsRow}>
+        <Button
+          title="Căn lại"
+          variant="secondary"
+          size="sm"
+          onPress={() => {
+            setFollowProvider(false);
+            setFitTrigger((n) => n + 1);
+          }}
+        />
+        {secondaryMarker ? (
+          <Button
+            title={followProvider ? 'Đang theo dõi thợ' : 'Theo dõi thợ'}
+            variant={followProvider ? 'primary' : 'secondary'}
+            size="sm"
+            onPress={() => setFollowProvider((prev) => !prev)}
+          />
+        ) : null}
+        {onRefreshLocation ? (
+          <Button
+            title="Cập nhật vị trí"
+            variant="secondary"
+            size="sm"
+            loading={locationLoading}
+            onPress={onRefreshLocation}
+          />
+        ) : null}
+        {onRefreshRoute ? (
+          <Button
+            title={cooldownSecondsLeft > 0 ? `Làm mới (${cooldownSecondsLeft}s)` : 'Làm mới tuyến'}
+            variant="secondary"
+            size="sm"
+            loading={routeLoading}
+            disabled={cooldownSecondsLeft > 0}
+            onPress={onRefreshRoute}
+          />
+        ) : null}
       </View>
 
       <View style={styles.metricsRow}>
@@ -159,37 +211,57 @@ export function BookingTrackingPanel({
           style={[
             styles.gpsBanner,
             {
-              backgroundColor: isStale ? theme.colors.warningLight : theme.colors.successLight,
-              borderColor: isStale ? theme.colors.warningBorder : theme.colors.successBorder,
+              backgroundColor: effectiveStale ? theme.colors.warningLight : theme.colors.successLight,
+              borderColor: effectiveStale ? theme.colors.warningBorder : theme.colors.successBorder,
               borderRadius: theme.radii.default,
             },
           ]}
         >
           <Feather
-            name={isStale ? 'alert-triangle' : 'navigation'}
+            name={effectiveStale ? 'alert-triangle' : 'navigation'}
             size={15}
-            color={isStale ? theme.colors.warningText : theme.colors.success}
+            color={effectiveStale ? theme.colors.warningText : theme.colors.success}
           />
           <AppText
             variant="caption"
             style={{
               flex: 1,
-              color: isStale ? theme.colors.warningText : theme.colors.success,
+              color: effectiveStale ? theme.colors.warningText : theme.colors.success,
             }}
           >
-            {isStale
-              ? `Vị trí GPS thợ có thể đã cũ (${formatTimeClock(updatedAtMs)}).`
-              : `Cập nhật vị trí thợ lúc ${formatTimeClock(updatedAtMs)} · Sai số ~${Math.round(providerLocation.accuracyM)} m`}
+            {effectiveStale
+              ? providerLocation.message ||
+                `Tín hiệu GPS của thợ hiện quá hạn cập nhật mới (${formatTimeClock(updatedAtMs)}).`
+              : `Cập nhật lúc ${formatTimeClock(updatedAtMs)} (±${Math.round(providerLocation.accuracyM)} m)`}
           </AppText>
         </View>
       ) : null}
 
-      {routeError ? (
-        <AppText variant="caption" tone="subtext">
-          {normalizeApiError(routeError).status === 429
-            ? 'Tuyến đường vừa được làm mới, vui lòng đợi 30 giây trước khi thử lại.'
-            : normalizeApiError(routeError).message}
+      {locationError ? (
+        <AppText variant="caption" tone="error">
+          {normalizeApiError(locationError).message}
         </AppText>
+      ) : null}
+
+      {rateLimitNotice || routeError ? (
+        <View
+          style={[
+            styles.gpsBanner,
+            {
+              backgroundColor: theme.colors.warningLight,
+              borderColor: theme.colors.warningBorder,
+              borderRadius: theme.radii.default,
+            },
+          ]}
+        >
+          <Feather name="info" size={14} color={theme.colors.warningText} />
+          <AppText variant="caption" style={{ flex: 1, color: theme.colors.warningText }}>
+            {rateLimitNotice ||
+              (normalizeApiError(routeError).status === 429
+                ? 'Tuyến đường vừa được làm mới, vui lòng đợi ít giây trước khi thử lại.'
+                : normalizeApiError(routeError).message)}
+          </AppText>
+        </View>
       ) : null}
 
       {steps.length > 0 ? (
@@ -201,8 +273,8 @@ export function BookingTrackingPanel({
           >
             <AppText variant="caption" weight={theme.fontWeights.bold} tone="primaryDark">
               {stepsExpanded
-                ? `Ẩn chỉ dẫn đường (${steps.length} chặng)`
-                : `Xem chỉ dẫn đường (${steps.length} chặng)`}
+                ? `Ẩn hướng dẫn di chuyển (${steps.length} chặng)`
+                : `Hướng dẫn di chuyển (${steps.length} chặng)`}
             </AppText>
             <Feather
               name={stepsExpanded ? 'chevron-up' : 'chevron-down'}
@@ -251,6 +323,11 @@ const styles = StyleSheet.create({
   },
   map: {
     height: 240,
+  },
+  controlsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
   },
   metricsRow: {
     flexDirection: 'row',

@@ -1,10 +1,13 @@
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { normalizeApiError } from '@/api/errorHandler';
 import { queryClient } from '@/api/queryClient';
 import { queryKeys } from '@/api/queryKeys';
 import { useWebSocketStatus, useWebSocketSubscription } from '@/hooks/useWebSocket';
 import { wsClient } from '@/services/wsClient';
 import { useAuthStore } from '@/stores/authStore';
+import { isProviderSelectedStatus } from '@/types/booking';
+import { parseBackendDateTime } from '@/utils/formatters';
 import type {
   ActiveBooking,
   BookingHistoryFilter,
@@ -233,6 +236,7 @@ export function useBookingProviderLocation(bookingId?: string, enabled = false) 
   const { userId, activeRole, isAuthenticated } = useAuthScope();
   const wsStatus = useWebSocketStatus();
   const shouldPoll = wsStatus === 'reconnecting' || wsStatus === 'disconnected';
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const query = useQuery({
     queryKey: queryKeys.bookings.providerLocation(userId, activeRole, bookingId),
@@ -242,6 +246,14 @@ export function useBookingProviderLocation(bookingId?: string, enabled = false) 
     refetchInterval: shouldPoll ? 15_000 : false,
     staleTime: 5_000,
   });
+
+  useEffect(() => {
+    if (!enabled) return;
+    const id = setInterval(() => {
+      setNowMs(Date.now());
+    }, 5_000);
+    return () => clearInterval(id);
+  }, [enabled]);
 
   const handleLocationEvent = useCallback(
     (message: { body: string }) => {
@@ -267,19 +279,98 @@ export function useBookingProviderLocation(bookingId?: string, enabled = false) 
     enabled && isAuthenticated && Boolean(bookingId),
   );
 
-  return query;
+  useEffect(() => {
+    if (!enabled || !bookingId) return;
+    return wsClient.onReconnect(() => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.bookings.providerLocation(userId, activeRole, bookingId),
+      });
+    });
+  }, [enabled, bookingId, userId, activeRole]);
+
+  const loc = query.data;
+  const recordedAtMs = parseBackendDateTime(loc?.recordedAt ?? loc?.updatedAt);
+  const isLocationStale = Boolean(
+    loc && (loc.stale || (recordedAtMs != null && nowMs - recordedAtMs > 300_000)),
+  );
+
+  return {
+    ...query,
+    isLocationStale,
+  };
 }
 
 export function useBookingRoute(bookingId?: string, enabled = false) {
   const { userId, activeRole, isAuthenticated } = useAuthScope();
+  const [cooldownUntilMs, setCooldownUntilMs] = useState(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [rateLimitNotice, setRateLimitNotice] = useState<string | null>(null);
+  const inFlightManualRef = useRef(false);
 
-  return useQuery({
+  const query = useQuery({
     queryKey: queryKeys.bookings.route(userId, activeRole, bookingId),
-    queryFn: () => getBookingRouteApi(bookingId!),
+    queryFn: async () => {
+      try {
+        const data = await getBookingRouteApi(bookingId!);
+        const calcMs = parseBackendDateTime(data.calculatedAt);
+        const now = Date.now();
+        const nextAllowed =
+          calcMs != null ? Math.max(now + 5_000, calcMs + 30_000) : now + 30_000;
+        setNowMs(now);
+        setCooldownUntilMs(nextAllowed);
+        setRateLimitNotice(null);
+        return data;
+      } catch (err) {
+        const apiErr = normalizeApiError(err);
+        if (apiErr.status === 429) {
+          const now = Date.now();
+          const waitSec = Math.max(1, apiErr.retryAfter ?? 30);
+          setNowMs(now);
+          setCooldownUntilMs(now + waitSec * 1000);
+          setRateLimitNotice(apiErr.message);
+        }
+        throw err;
+      }
+    },
     enabled: isAuthenticated && Boolean(bookingId) && enabled,
     retry: false,
     staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
+
+  useEffect(() => {
+    if (cooldownUntilMs <= Date.now()) return;
+    const id = setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      if (now >= cooldownUntilMs) {
+        setRateLimitNotice(null);
+        clearInterval(id);
+      }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [cooldownUntilMs]);
+
+  const cooldownSecondsLeft =
+    cooldownUntilMs > nowMs ? Math.max(0, Math.ceil((cooldownUntilMs - nowMs) / 1000)) : 0;
+
+  const refreshRoute = useCallback(async () => {
+    if (!enabled || !bookingId || inFlightManualRef.current || cooldownSecondsLeft > 0) return;
+    inFlightManualRef.current = true;
+    try {
+      await query.refetch();
+    } finally {
+      inFlightManualRef.current = false;
+    }
+  }, [enabled, bookingId, cooldownSecondsLeft, query]);
+
+  return {
+    ...query,
+    cooldownSecondsLeft,
+    rateLimitNotice,
+    refreshRoute,
+  };
 }
 
 export function useMarkEnRouteMutation(bookingId?: string) {
@@ -501,6 +592,25 @@ export function useBookingRealtimeSync(
       const parsed = JSON.parse(message.body) as BookingSyncEvent;
       setLastEvent(parsed);
       options?.onEvent?.(parsed);
+
+      const leftTracking =
+        parsed.eventType === 'BOOKING_COMPLETED_REPAIR' ||
+        parsed.eventType === 'PAYMENT_CONFIRMED' ||
+        parsed.eventType === 'BOOKING_CANCELLED' ||
+        (parsed.eventType === 'BOOKING_STATUS_CHANGED' &&
+          parsed.status != null &&
+          parsed.status !== 'PROVIDER_EN_ROUTE' &&
+          !isProviderSelectedStatus(parsed.status));
+
+      if (leftTracking && bookingId) {
+        queryClient.removeQueries({
+          queryKey: queryKeys.bookings.providerLocation(userId, activeRole, bookingId),
+        });
+        queryClient.removeQueries({
+          queryKey: queryKeys.bookings.route(userId, activeRole, bookingId),
+        });
+      }
+
       syncBookingQueries();
     } catch {
       syncBookingQueries();

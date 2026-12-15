@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText, BrandLogo } from '@/components/ui';
+import { NotificationBell } from '@/features/notifications/components/NotificationBell';
 import { useAppTheme, type BrandThemeName } from '@/theme';
 
 export interface HeaderProps {
@@ -12,6 +13,7 @@ export interface HeaderProps {
   brandTheme?: BrandThemeName;
   showBack?: boolean;
   onBack?: () => void;
+  showNotifications?: boolean;
   rightSlot?: ReactNode;
 }
 
@@ -22,6 +24,7 @@ export function Header({
   brandTheme,
   showBack = false,
   onBack,
+  showNotifications = true,
   rightSlot,
 }: HeaderProps) {
   const { theme } = useAppTheme();
@@ -86,7 +89,12 @@ export function Header({
         )}
       </View>
 
-      {rightSlot ? <View style={styles.right}>{rightSlot}</View> : null}
+      {showNotifications || rightSlot ? (
+        <View style={styles.right}>
+          {showNotifications ? <NotificationBell /> : null}
+          {rightSlot}
+        </View>
+      ) : null}
     </View>
   );
 }

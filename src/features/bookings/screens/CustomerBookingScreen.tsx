@@ -35,6 +35,8 @@ import {
   usePublicProviderProfile,
 } from '@/features/bookings/hooks/useBookingFlow';
 import { useRescueDraftStore } from '@/features/bookings/stores/rescueDraftStore';
+import { FlowChatWidget } from '@/features/chat/components/FlowChatWidget';
+import { useRealtimeNotifications } from '@/features/notifications/hooks/useRealtimeNotifications';
 import { useAppTheme } from '@/theme';
 import { BOOKING_STATUS_META, isProviderSelectedStatus, type QuoteResponse } from '@/types/booking';
 import {
@@ -54,7 +56,7 @@ import { BookingSearchingScreen } from './BookingSearchingScreen';
  *   quote approval/revision, payment waiting, completed review, and cancelled rebook.
  */
 export function CustomerBookingScreen() {
-  const { bookingId } = useLocalSearchParams<{ bookingId: string }>();
+  const { bookingId, chat } = useLocalSearchParams<{ bookingId: string; chat?: string }>();
   const { theme } = useAppTheme();
   const { showToast } = useToast();
   const router = useRouter();
@@ -63,6 +65,7 @@ export function CustomerBookingScreen() {
   useBookingRealtimeSync(bookingId);
 
   const booking = detailQuery.data;
+  useRealtimeNotifications({ booking });
   const providerProfileQuery = usePublicProviderProfile(booking?.providerId);
 
   const isQuoteStage =
@@ -259,11 +262,19 @@ export function CustomerBookingScreen() {
           <BookingTrackingPanel
             customerCoord={{ latitude: booking.latitude, longitude: booking.longitude }}
             providerLocation={locationQuery.data}
+            isLocationStale={locationQuery.isLocationStale}
+            locationLoading={locationQuery.isFetching}
+            locationError={locationQuery.error}
+            onRefreshLocation={() => {
+              void locationQuery.refetch();
+            }}
             routeData={routeQuery.data}
             routeLoading={routeQuery.isFetching}
             routeError={routeQuery.error}
+            cooldownSecondsLeft={routeQuery.cooldownSecondsLeft}
+            rateLimitNotice={routeQuery.rateLimitNotice}
             onRefreshRoute={() => {
-              void routeQuery.refetch();
+              void routeQuery.refreshRoute();
             }}
             title="Thợ đang trên đường đến"
           />
@@ -473,6 +484,13 @@ export function CustomerBookingScreen() {
           fullWidth
         />
       </View>
+
+      <FlowChatWidget
+        booking={booking}
+        role="CUSTOMER"
+        counterpartLabel={providerProfileQuery.data?.businessName ?? undefined}
+        initialOpen={chat === '1'}
+      />
 
       <QuoteHistoryModal
         visible={quoteHistoryOpen}

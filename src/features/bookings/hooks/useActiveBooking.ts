@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect } from 'react';
 import { queryClient } from '@/api/queryClient';
 import { queryKeys } from '@/api/queryKeys';
+import { useWebSocketSubscription } from '@/hooks/useWebSocket';
 import { wsClient } from '@/services/wsClient';
 import { useAuthStore } from '@/stores/authStore';
 import { resolveActiveRole } from '@/utils/roles';
@@ -32,17 +33,26 @@ export function useActiveBooking(enabled = true) {
 }
 
 /**
- * Re-fetches active booking on WebSocket reconnect.
+ * Keeps active booking synchronized via /topic/bookings/{bookingId} and WS reconnect.
  */
-export function useActiveBookingSync() {
+export function useActiveBookingSync(bookingId?: string | null) {
   const user = useAuthStore((s) => s.user);
+  const status = useAuthStore((s) => s.status);
+  const userId = user?.id;
   const activeRole = resolveActiveRole(user);
 
   const invalidate = useCallback(() => {
+    if (!userId || (activeRole !== 'CUSTOMER' && activeRole !== 'PROVIDER')) return;
     void queryClient.invalidateQueries({
-      queryKey: queryKeys.bookings.active(user?.id, activeRole),
+      queryKey: queryKeys.bookings.active(userId, activeRole),
     });
-  }, [user?.id, activeRole]);
+  }, [userId, activeRole]);
+
+  useWebSocketSubscription(
+    bookingId ? `/topic/bookings/${bookingId}` : null,
+    invalidate,
+    status === 'authenticated' && Boolean(bookingId),
+  );
 
   useEffect(() => {
     return wsClient.onReconnect(invalidate);

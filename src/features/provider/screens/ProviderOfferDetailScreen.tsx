@@ -1,11 +1,11 @@
 import { Feather } from '@expo/vector-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
-import { Modal, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
-import { Header, Screen } from '@/components/layout';
+import { Header, Screen, type ScreenScrollRef } from '@/components/layout';
 import { MotoFixMap } from '@/components/map/MotoFixMap';
 import { MediaGallery } from '@/features/media/components/MediaGallery';
 import { normalizeMediaItems } from '@/features/media/utils/mediaUtils';
@@ -17,6 +17,7 @@ import {
   EmptyState,
   ErrorState,
   Input,
+  type InputRef,
   Skeleton,
   StatusBadge,
   useToast,
@@ -63,6 +64,22 @@ export function ProviderOfferDetailScreen({ mode }: ProviderOfferDetailScreenPro
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectNote, setRejectNote] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const scrollRef = useRef<ScreenScrollRef | null>(null);
+  const composeYRef = useRef(0);
+  const maxRef = useRef<InputRef | null>(null);
+  const arrivalRef = useRef<InputRef | null>(null);
+  const noteRef = useRef<InputRef | null>(null);
+
+  useEffect(() => {
+    if (!composeOpen) return;
+    const timer = setTimeout(() => {
+      scrollRef.current?.scrollTo({
+        y: Math.max(0, composeYRef.current - 12),
+        animated: true,
+      });
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [composeOpen]);
 
   const {
     control,
@@ -210,6 +227,7 @@ export function ProviderOfferDetailScreen({ mode }: ProviderOfferDetailScreenPro
 
   return (
     <Screen
+      scrollRef={scrollRef}
       header={
         <Header
           title={mode === 'accepted' ? 'Báo giá đã gửi' : 'Chi tiết yêu cầu cứu hộ'}
@@ -281,7 +299,12 @@ export function ProviderOfferDetailScreen({ mode }: ProviderOfferDetailScreenPro
         ) : null}
 
         {isPending ? (
-          <Card padding="md" style={styles.card}>
+          <View
+            onLayout={(e) => {
+              composeYRef.current = e.nativeEvent.layout.y;
+            }}
+          >
+            <Card padding="md" style={styles.card}>
             {!composeOpen ? (
               <>
                 <AppText variant="label" tone="primary">
@@ -317,6 +340,9 @@ export function ProviderOfferDetailScreen({ mode }: ProviderOfferDetailScreenPro
                       label="Giá dự kiến tối thiểu (đ) *"
                       placeholder="Ví dụ: 100.000"
                       keyboardType="numeric"
+                      returnKeyType="next"
+                      submitBehavior="submit"
+                      onSubmitEditing={() => maxRef.current?.focus()}
                       value={value ? formatIntegerWithDots(value) : ''}
                       onChangeText={(txt) => onChange(parseFormattedDigits(txt) ?? 0)}
                       error={errors.estimatedMin?.message}
@@ -329,9 +355,13 @@ export function ProviderOfferDetailScreen({ mode }: ProviderOfferDetailScreenPro
                   name="estimatedMax"
                   render={({ field: { value, onChange } }) => (
                     <Input
+                      inputRef={maxRef}
                       label="Giá dự kiến tối đa (đ) *"
                       placeholder="Ví dụ: 200.000"
                       keyboardType="numeric"
+                      returnKeyType="next"
+                      submitBehavior="submit"
+                      onSubmitEditing={() => arrivalRef.current?.focus()}
                       value={value ? formatIntegerWithDots(value) : ''}
                       onChangeText={(txt) => onChange(parseFormattedDigits(txt) ?? 0)}
                       error={errors.estimatedMax?.message}
@@ -361,6 +391,7 @@ export function ProviderOfferDetailScreen({ mode }: ProviderOfferDetailScreenPro
                   name="estimatedArrivalMinutes"
                   render={({ field: { value, onChange } }) => (
                     <Input
+                      inputRef={arrivalRef}
                       label="Thời gian dự kiến đến (phút) *"
                       placeholder={
                         offer.routeDurationSeconds
@@ -368,6 +399,9 @@ export function ProviderOfferDetailScreen({ mode }: ProviderOfferDetailScreenPro
                           : 'Ví dụ: 15'
                       }
                       keyboardType="numeric"
+                      returnKeyType="next"
+                      submitBehavior="submit"
+                      onSubmitEditing={() => noteRef.current?.focus()}
                       hint={
                         offer.routeDurationSeconds
                           ? `Gợi ý theo tuyến đường: ${formatRouteDuration(offer.routeDurationSeconds)}`
@@ -385,6 +419,7 @@ export function ProviderOfferDetailScreen({ mode }: ProviderOfferDetailScreenPro
                   name="note"
                   render={({ field: { value, onChange, onBlur } }) => (
                     <Input
+                      inputRef={noteRef}
                       label="Ghi chú gửi khách (không bắt buộc)"
                       placeholder="Ví dụ: Có sẵn ruột xe chính hãng..."
                       value={value ?? ''}
@@ -424,6 +459,7 @@ export function ProviderOfferDetailScreen({ mode }: ProviderOfferDetailScreenPro
               </>
             )}
           </Card>
+          </View>
         ) : isAccepted ? (
           <Card padding="md" style={styles.card}>
             <AppText variant="h3" tone="success">
@@ -472,7 +508,10 @@ export function ProviderOfferDetailScreen({ mode }: ProviderOfferDetailScreenPro
         animationType="fade"
         onRequestClose={() => setRejectOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
           <View
             style={[
               styles.modalCard,
@@ -505,7 +544,7 @@ export function ProviderOfferDetailScreen({ mode }: ProviderOfferDetailScreenPro
               />
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </Screen>
   );

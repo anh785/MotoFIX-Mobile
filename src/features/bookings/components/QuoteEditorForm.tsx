@@ -1,9 +1,9 @@
 import { Feather } from '@expo/vector-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { AppText, Button, Card, Divider, Input } from '@/components/ui';
+import { AppText, Button, Card, Divider, Input, type InputRef } from '@/components/ui';
 import { useAppTheme } from '@/theme';
 import type { CreateQuotePayload, QuoteItemType, QuoteResponse } from '@/types/booking';
 import { formatIntegerWithDots, formatVnd, parseFormattedDigits } from '@/utils/formatters';
@@ -70,6 +70,17 @@ export function QuoteEditorForm({
 }: QuoteEditorFormProps) {
   const { theme } = useAppTheme();
   const [dismissedQuoteKey, setDismissedQuoteKey] = useState<string | null>(null);
+  const itemRefs = useRef<Map<string, InputRef | null>>(new Map());
+  const setItemRef = (key: string, ref: InputRef | null) => {
+    if (ref) {
+      itemRefs.current.set(key, ref);
+    } else {
+      itemRefs.current.delete(key);
+    }
+  };
+  const focusItemField = (key: string) => {
+    itemRefs.current.get(key)?.focus();
+  };
   const [initialQuoteKey] = useState<string | null>(() =>
     baseQuote ? `${baseQuote.id}_${baseQuote.version}` : null,
   );
@@ -264,8 +275,12 @@ export function QuoteEditorForm({
               name={`items.${index}.name`}
               render={({ field: { value, onChange, onBlur } }) => (
                 <Input
+                  inputRef={(ref) => setItemRef(`${index}:name`, ref)}
                   label="Tên hạng mục *"
                   placeholder="Ví dụ: Vá lốp / Thay ruột xe"
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => focusItemField(`${index}:quantity`)}
                   value={value}
                   onChangeText={onChange}
                   onBlur={onBlur}
@@ -282,8 +297,12 @@ export function QuoteEditorForm({
                   name={`items.${index}.quantity`}
                   render={({ field: { value, onChange } }) => (
                     <Input
+                      inputRef={(ref) => setItemRef(`${index}:quantity`, ref)}
                       label="Số lượng *"
                       keyboardType="numeric"
+                      returnKeyType="next"
+                      submitBehavior="submit"
+                      onSubmitEditing={() => focusItemField(`${index}:unitPrice`)}
                       value={value ? String(value) : ''}
                       onChangeText={(txt) => {
                         const parsed = parseFormattedDigits(txt);
@@ -300,8 +319,12 @@ export function QuoteEditorForm({
                   name={`items.${index}.unitPrice`}
                   render={({ field: { value, onChange } }) => (
                     <Input
+                      inputRef={(ref) => setItemRef(`${index}:unitPrice`, ref)}
                       label="Đơn giá (đ) *"
                       keyboardType="numeric"
+                      returnKeyType="next"
+                      submitBehavior="submit"
+                      onSubmitEditing={() => focusItemField(`${index}:description`)}
                       value={value ? formatIntegerWithDots(value) : ''}
                       placeholder="0"
                       onChangeText={(txt) => {
@@ -320,8 +343,16 @@ export function QuoteEditorForm({
               name={`items.${index}.description`}
               render={({ field: { value, onChange, onBlur } }) => (
                 <Input
+                  inputRef={(ref) => setItemRef(`${index}:description`, ref)}
                   label="Ghi chú hạng mục (tùy chọn)"
                   placeholder="Thông số phụ tùng hoặc bảo hành..."
+                  returnKeyType={index < fields.length - 1 ? 'next' : 'done'}
+                  submitBehavior={index < fields.length - 1 ? 'submit' : 'blurAndSubmit'}
+                  onSubmitEditing={() => {
+                    if (index < fields.length - 1) {
+                      focusItemField(`${index + 1}:name`);
+                    }
+                  }}
                   value={value ?? ''}
                   onChangeText={onChange}
                   onBlur={onBlur}

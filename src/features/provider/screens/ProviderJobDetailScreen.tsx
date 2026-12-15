@@ -1,9 +1,9 @@
 import { Feather } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
-import { Image, Modal, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Image, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
-import { Header, Screen } from '@/components/layout';
+import { Header, Screen, type ScreenScrollRef } from '@/components/layout';
 import {
   AppText,
   BookingFlowSkeleton,
@@ -106,6 +106,8 @@ export function ProviderJobDetailScreen() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [quoteServerError, setQuoteServerError] = useState<string | null>(null);
+  const scrollRef = useRef<ScreenScrollRef | null>(null);
+  const flowPanelYRef = useRef(0);
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -258,6 +260,7 @@ export function ProviderJobDetailScreen() {
 
   return (
     <Screen
+      scrollRef={scrollRef}
       header={providerHeader}
       overlay={<FlowChatWidget booking={booking} role="PROVIDER" initialOpen={chat === '1'} />}
       scrollProps={{
@@ -277,6 +280,11 @@ export function ProviderJobDetailScreen() {
       <View style={styles.container}>
         <BookingFlowHeader booking={booking} role="PROVIDER" />
 
+        <View
+          onLayout={(e) => {
+            flowPanelYRef.current = e.nativeEvent.layout.y;
+          }}
+        >
         <Card padding="md" style={styles.flowPanel}>
           {isProviderSelectedStatus(booking.status) ? (
             <View style={styles.stack}>
@@ -425,14 +433,23 @@ export function ProviderJobDetailScreen() {
                   </View>
 
                   {reviseOpen ? (
-                    <QuoteEditorForm
-                      mode="revise"
-                      baseQuote={pendingQuote}
-                      submitting={reviseQuote.isPending}
-                      serverError={quoteServerError}
-                      onSubmit={handleSubmitReviseQuote}
-                      onCancel={() => setReviseOpen(false)}
-                    />
+                    <View
+                      onLayout={(e) => {
+                        scrollRef.current?.scrollTo({
+                          y: Math.max(0, flowPanelYRef.current + e.nativeEvent.layout.y - 12),
+                          animated: true,
+                        });
+                      }}
+                    >
+                      <QuoteEditorForm
+                        mode="revise"
+                        baseQuote={pendingQuote}
+                        submitting={reviseQuote.isPending}
+                        serverError={quoteServerError}
+                        onSubmit={handleSubmitReviseQuote}
+                        onCancel={() => setReviseOpen(false)}
+                      />
+                    </View>
                   ) : null}
                 </>
               ) : (
@@ -535,14 +552,23 @@ export function ProviderJobDetailScreen() {
                   </View>
 
                   {reviseOpen ? (
-                    <QuoteEditorForm
-                      mode="revise"
-                      baseQuote={pendingQuote ?? acceptedQuote}
-                      submitting={reviseQuote.isPending}
-                      serverError={quoteServerError}
-                      onSubmit={handleSubmitReviseQuote}
-                      onCancel={() => setReviseOpen(false)}
-                    />
+                    <View
+                      onLayout={(e) => {
+                        scrollRef.current?.scrollTo({
+                          y: Math.max(0, flowPanelYRef.current + e.nativeEvent.layout.y - 12),
+                          animated: true,
+                        });
+                      }}
+                    >
+                      <QuoteEditorForm
+                        mode="revise"
+                        baseQuote={pendingQuote ?? acceptedQuote}
+                        submitting={reviseQuote.isPending}
+                        serverError={quoteServerError}
+                        onSubmit={handleSubmitReviseQuote}
+                        onCancel={() => setReviseOpen(false)}
+                      />
+                    </View>
                   ) : null}
 
                   <View
@@ -852,6 +878,7 @@ export function ProviderJobDetailScreen() {
             </View>
           ) : null}
         </Card>
+        </View>
       </View>
 
       <QuoteHistoryModal
@@ -961,7 +988,10 @@ export function ProviderJobDetailScreen() {
         animationType="fade"
         onRequestClose={() => setCancelOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
           <View
             style={[
               styles.modalCard,
@@ -975,6 +1005,7 @@ export function ProviderJobDetailScreen() {
               value={cancelReason}
               onChangeText={setCancelReason}
               maxLength={300}
+              returnKeyType="done"
             />
             <View style={styles.modalActions}>
               <Button
@@ -994,7 +1025,7 @@ export function ProviderJobDetailScreen() {
               />
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </Screen>
   );

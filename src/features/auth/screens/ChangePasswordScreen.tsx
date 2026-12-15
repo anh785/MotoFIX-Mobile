@@ -1,12 +1,12 @@
 import { Feather } from '@expo/vector-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
 import { Header, Screen } from '@/components/layout';
-import { AppText, Button, Card, Input, useToast } from '@/components/ui';
+import { AppText, Button, Card, Input, type InputRef, useToast } from '@/components/ui';
 import { useAppTheme } from '@/theme';
 import {
   changePasswordSchema,
@@ -22,6 +22,8 @@ export function ChangePasswordScreen() {
   const { showToast } = useToast();
   const router = useRouter();
   const [serverError, setServerError] = useState<string | null>(null);
+  const newPasswordRef = useRef<InputRef | null>(null);
+  const confirmPasswordRef = useRef<InputRef | null>(null);
 
   const {
     control,
@@ -89,6 +91,9 @@ export function ChangePasswordScreen() {
                 placeholder="Nhập mật khẩu hiện tại"
                 required
                 isPassword
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => newPasswordRef.current?.focus()}
                 editable={!isSubmitting}
                 leftIcon={<Feather name="lock" size={17} color={theme.colors.subtext} />}
                 value={value}
@@ -104,11 +109,15 @@ export function ChangePasswordScreen() {
             name="newPassword"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                inputRef={newPasswordRef}
                 label="Mật khẩu mới"
                 placeholder="Tối thiểu 6 ký tự"
                 hint="Từ 6 đến 100 ký tự, không trùng với mật khẩu hiện tại"
                 required
                 isPassword
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => confirmPasswordRef.current?.focus()}
                 editable={!isSubmitting}
                 leftIcon={<Feather name="lock" size={17} color={theme.colors.subtext} />}
                 value={value}
@@ -124,10 +133,15 @@ export function ChangePasswordScreen() {
             name="confirmPassword"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                inputRef={confirmPasswordRef}
                 label="Xác nhận mật khẩu mới"
                 placeholder="Nhập lại mật khẩu mới"
                 required
                 isPassword
+                returnKeyType="done"
+                onSubmitEditing={() => {
+                  void handleSubmit(onSubmit)();
+                }}
                 editable={!isSubmitting}
                 leftIcon={<Feather name="lock" size={17} color={theme.colors.subtext} />}
                 value={value}

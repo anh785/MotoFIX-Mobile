@@ -21,6 +21,7 @@ import {
   Button,
   Card,
   Input,
+  type InputRef,
   LoadingIndicator,
   Skeleton,
   useToast,
@@ -110,6 +111,9 @@ export function RescueDetailsScreen() {
 
   const [previewItem, setPreviewItem] = useState<DraftMediaItem | null>(null);
   const submittingRef = useRef(false);
+  const modelRef = useRef<InputRef | null>(null);
+  const plateRef = useRef<InputRef | null>(null);
+  const descriptionRef = useRef<InputRef | null>(null);
   const autoSelectedVehicleRef = useRef(false);
 
   const {
@@ -572,6 +576,9 @@ export function RescueDetailsScreen() {
               <Input
                 label="Hãng xe *"
                 placeholder="Ví dụ: Honda"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => modelRef.current?.focus()}
                 value={value}
                 onBlur={onBlur}
                 onChangeText={(text) => {
@@ -588,8 +595,12 @@ export function RescueDetailsScreen() {
             name="vehicleModel"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                inputRef={modelRef}
                 label="Dòng xe *"
                 placeholder="Ví dụ: Vision"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => plateRef.current?.focus()}
                 value={value}
                 onBlur={onBlur}
                 onChangeText={(text) => {
@@ -606,10 +617,14 @@ export function RescueDetailsScreen() {
             name="vehicleLicensePlate"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                inputRef={plateRef}
                 label="Biển số xe"
                 placeholder="Ví dụ: 59X2-123.45"
                 hint="Tùy chọn, tối đa 30 ký tự"
                 autoCapitalize="characters"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => descriptionRef.current?.focus()}
                 value={value ?? ''}
                 onBlur={onBlur}
                 onChangeText={(text) => {
@@ -636,6 +651,7 @@ export function RescueDetailsScreen() {
             name="problemDescription"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                inputRef={descriptionRef}
                 placeholder="Mô tả chi tiết tình trạng xe (ví dụ: xe bị thủng lốp sau, không đề được, chết máy giữa đường...)"
                 value={value}
                 onBlur={onBlur}

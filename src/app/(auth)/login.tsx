@@ -1,12 +1,12 @@
 import { Feather } from '@expo/vector-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
 import { Screen } from '@/components/layout';
-import { AppText, BrandLogo, Button, Card, Divider, Input, useToast } from '@/components/ui';
+import { AppText, BrandLogo, Button, Card, Divider, Input, type InputRef, useToast } from '@/components/ui';
 import { loginSchema, type LoginFormValues } from '@/features/auth/schemas/loginSchema';
 import { performLogin } from '@/features/auth/services/sessionManager';
 import { useAppTheme } from '@/theme';
@@ -21,6 +21,7 @@ export default function LoginScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ registeredEmail?: string }>();
   const [serverError, setServerError] = useState<string | null>(null);
+  const passwordRef = useRef<InputRef | null>(null);
 
   const {
     control,
@@ -98,6 +99,9 @@ export default function LoginScreen() {
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoComplete="email"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => passwordRef.current?.focus()}
                 editable={!isSubmitting}
                 leftIcon={<Feather name="mail" size={17} color={theme.colors.subtext} />}
                 value={value}
@@ -113,11 +117,16 @@ export default function LoginScreen() {
             name="password"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                inputRef={passwordRef}
                 label="Mật khẩu"
                 placeholder="Nhập mật khẩu"
                 required
                 isPassword
                 autoComplete="password"
+                returnKeyType="done"
+                onSubmitEditing={() => {
+                  void handleSubmit(onSubmit)();
+                }}
                 editable={!isSubmitting}
                 leftIcon={<Feather name="lock" size={17} color={theme.colors.subtext} />}
                 value={value}

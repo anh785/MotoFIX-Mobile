@@ -14,6 +14,7 @@ import {
   Divider,
   ErrorState,
   Input,
+  type InputRef,
   LoadingIndicator,
   useToast,
 } from '@/components/ui';
@@ -50,6 +51,7 @@ export function ProfileScreen() {
   const hydratedUserIdRef = useRef<string | null>(null);
   const [pendingAsset, setPendingAsset] = useState<NativeUploadFile | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const phoneRef = useRef<InputRef | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -246,6 +248,9 @@ export function ProfileScreen() {
                 <Input
                   label="Họ và tên"
                   required
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => phoneRef.current?.focus()}
                   editable={!isBusy}
                   value={value}
                   onChangeText={onChange}
@@ -260,9 +265,11 @@ export function ProfileScreen() {
               name="phone"
               render={({ field: { onChange, onBlur, value } }) => (
                 <Input
+                  inputRef={phoneRef}
                   label="Số điện thoại"
                   required
                   keyboardType="phone-pad"
+                  returnKeyType="done"
                   editable={!isBusy}
                   value={value}
                   onChangeText={onChange}

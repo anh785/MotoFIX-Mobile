@@ -4,7 +4,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Image,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -997,7 +999,10 @@ export function BookingSearchingScreen({
           setCancelReason('');
         }}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
           <View
             style={[
               styles.modalCard,
@@ -1016,6 +1021,7 @@ export function BookingSearchingScreen({
               value={cancelReason}
               onChangeText={setCancelReason}
               maxLength={300}
+              returnKeyType="done"
             />
             <View style={styles.modalActions}>
               <Button
@@ -1038,7 +1044,7 @@ export function BookingSearchingScreen({
               />
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </Screen>
   );

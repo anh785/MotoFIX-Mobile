@@ -1,12 +1,12 @@
 import { Feather } from '@expo/vector-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link, useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
 import { Screen } from '@/components/layout';
-import { AppText, BrandLogo, Button, Card, Divider, Input, useToast } from '@/components/ui';
+import { AppText, BrandLogo, Button, Card, Divider, Input, type InputRef, useToast } from '@/components/ui';
 import { resetPasswordWithTokenApi } from '@/features/auth/api/authApi';
 import {
   resetPasswordWithTokenSchema,
@@ -25,6 +25,9 @@ export default function ResetPasswordScreen() {
   const initialEmail = typeof params.email === 'string' ? params.email : '';
   const initialToken = typeof params.token === 'string' ? params.token : '';
   const [serverError, setServerError] = useState<string | null>(null);
+  const tokenRef = useRef<InputRef | null>(null);
+  const newPasswordRef = useRef<InputRef | null>(null);
+  const confirmPasswordRef = useRef<InputRef | null>(null);
 
   const {
     control,
@@ -139,6 +142,9 @@ export default function ResetPasswordScreen() {
                 required
                 keyboardType="email-address"
                 autoCapitalize="none"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => tokenRef.current?.focus()}
                 editable={!isSubmitting}
                 leftIcon={<Feather name="mail" size={17} color={theme.colors.subtext} />}
                 value={value}
@@ -154,11 +160,15 @@ export default function ResetPasswordScreen() {
             name="token"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                inputRef={tokenRef}
                 label="Mã đặt lại mật khẩu"
                 placeholder="Nhập mã OTP gồm 6 chữ số"
                 required
                 keyboardType="number-pad"
                 maxLength={6}
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => newPasswordRef.current?.focus()}
                 editable={!isSubmitting}
                 leftIcon={<Feather name="key" size={17} color={theme.colors.subtext} />}
                 value={value}
@@ -174,11 +184,15 @@ export default function ResetPasswordScreen() {
             name="newPassword"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                inputRef={newPasswordRef}
                 label="Mật khẩu mới"
                 placeholder="Tối thiểu 8 ký tự"
                 hint="Từ 8 đến 100 ký tự, không trùng mật khẩu hiện tại"
                 required
                 isPassword
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => confirmPasswordRef.current?.focus()}
                 editable={!isSubmitting}
                 leftIcon={<Feather name="lock" size={17} color={theme.colors.subtext} />}
                 value={value}
@@ -194,10 +208,15 @@ export default function ResetPasswordScreen() {
             name="confirmPassword"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                inputRef={confirmPasswordRef}
                 label="Xác nhận mật khẩu mới"
                 placeholder="Nhập lại mật khẩu mới"
                 required
                 isPassword
+                returnKeyType="done"
+                onSubmitEditing={() => {
+                  void handleSubmit(onSubmit)();
+                }}
                 editable={!isSubmitting}
                 leftIcon={<Feather name="lock" size={17} color={theme.colors.subtext} />}
                 value={value}

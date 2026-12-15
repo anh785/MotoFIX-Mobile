@@ -104,6 +104,10 @@ export default function ForgotPasswordScreen() {
                 required
                 keyboardType="email-address"
                 autoCapitalize="none"
+                returnKeyType="done"
+                onSubmitEditing={() => {
+                  void handleSubmit(onSubmit)();
+                }}
                 editable={!isSubmitting}
                 leftIcon={<Feather name="mail" size={17} color={theme.colors.subtext} />}
                 value={value}

@@ -1,12 +1,12 @@
 import { Feather } from '@expo/vector-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
 import { Screen } from '@/components/layout';
-import { AppText, BrandLogo, Button, Card, Divider, Input, useToast } from '@/components/ui';
+import { AppText, BrandLogo, Button, Card, Divider, Input, type InputRef, useToast } from '@/components/ui';
 import { registerApi } from '@/features/auth/api/authApi';
 import { registerSchema, type RegisterFormValues } from '@/features/auth/schemas/registerSchema';
 import { useAppTheme } from '@/theme';
@@ -19,6 +19,10 @@ export default function RegisterScreen() {
   const { showToast } = useToast();
   const router = useRouter();
   const [serverError, setServerError] = useState<string | null>(null);
+  const emailRef = useRef<InputRef | null>(null);
+  const phoneRef = useRef<InputRef | null>(null);
+  const passwordRef = useRef<InputRef | null>(null);
+  const confirmPasswordRef = useRef<InputRef | null>(null);
 
   const {
     control,
@@ -108,6 +112,9 @@ export default function RegisterScreen() {
                 label="Họ và tên"
                 placeholder="Nguyễn Văn A"
                 required
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => emailRef.current?.focus()}
                 editable={!isSubmitting}
                 leftIcon={<Feather name="user" size={17} color={theme.colors.subtext} />}
                 value={value}
@@ -123,11 +130,15 @@ export default function RegisterScreen() {
             name="email"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                inputRef={emailRef}
                 label="Email"
                 placeholder="name@example.com"
                 required
                 keyboardType="email-address"
                 autoCapitalize="none"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => phoneRef.current?.focus()}
                 editable={!isSubmitting}
                 leftIcon={<Feather name="mail" size={17} color={theme.colors.subtext} />}
                 value={value}
@@ -143,10 +154,14 @@ export default function RegisterScreen() {
             name="phone"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                inputRef={phoneRef}
                 label="Số điện thoại"
                 placeholder="0901234567"
                 required
                 keyboardType="phone-pad"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => passwordRef.current?.focus()}
                 editable={!isSubmitting}
                 leftIcon={<Feather name="phone" size={17} color={theme.colors.subtext} />}
                 value={value}
@@ -162,11 +177,15 @@ export default function RegisterScreen() {
             name="password"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                inputRef={passwordRef}
                 label="Mật khẩu"
                 placeholder="Tối thiểu 8 ký tự"
                 hint="Từ 8 đến 100 ký tự"
                 required
                 isPassword
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => confirmPasswordRef.current?.focus()}
                 editable={!isSubmitting}
                 leftIcon={<Feather name="lock" size={17} color={theme.colors.subtext} />}
                 value={value}
@@ -182,10 +201,15 @@ export default function RegisterScreen() {
             name="confirmPassword"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                inputRef={confirmPasswordRef}
                 label="Xác nhận mật khẩu"
                 placeholder="Nhập lại mật khẩu"
                 required
                 isPassword
+                returnKeyType="done"
+                onSubmitEditing={() => {
+                  void handleSubmit(onSubmit)();
+                }}
                 editable={!isSubmitting}
                 leftIcon={<Feather name="lock" size={17} color={theme.colors.subtext} />}
                 value={value}

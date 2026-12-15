@@ -1,7 +1,7 @@
-import type { ComponentRef, ReactNode, RefObject } from 'react';
+import { useEffect, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   View,
@@ -47,6 +47,17 @@ export function Screen({
   scrollProps,
 }: ScreenProps) {
   const { theme } = useAppTheme();
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    if (!keyboardAvoiding || !scroll) return;
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [keyboardAvoiding, scroll]);
 
   const innerContent = scroll ? (
     <ScrollView
@@ -56,6 +67,7 @@ export function Screen({
       contentContainerStyle={[
         styles.scrollContent,
         padded && { padding: theme.spacing[4] },
+        keyboardVisible && { paddingBottom: theme.spacing[4] + 96 },
         contentContainerStyle,
       ]}
       {...scrollProps}
@@ -75,10 +87,7 @@ export function Screen({
   );
 
   const body = keyboardAvoiding ? (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
+    <KeyboardAvoidingView style={styles.flex} behavior="padding">
       {innerContent}
     </KeyboardAvoidingView>
   ) : (

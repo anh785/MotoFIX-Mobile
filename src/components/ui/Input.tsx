@@ -1,5 +1,5 @@
 import { Feather } from '@expo/vector-icons';
-import { useState, type ReactNode } from 'react';
+import { useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -12,6 +12,8 @@ import {
 import { useAppTheme } from '@/theme';
 import { AppText } from './AppText';
 
+export type InputRef = ComponentRef<typeof TextInput>;
+
 export interface InputProps extends TextInputProps {
   label?: string;
   required?: boolean;
@@ -20,6 +22,7 @@ export interface InputProps extends TextInputProps {
   leftIcon?: ReactNode;
   rightAddon?: ReactNode;
   isPassword?: boolean;
+  inputRef?: Ref<InputRef>;
   containerStyle?: StyleProp<ViewStyle>;
 }
 
@@ -35,6 +38,7 @@ export function Input({
   rightAddon,
   isPassword = false,
   editable = true,
+  inputRef,
   containerStyle,
   style,
   onFocus,
@@ -78,6 +82,7 @@ export function Input({
         {leftIcon ? <View style={styles.leftIcon}>{leftIcon}</View> : null}
 
         <TextInput
+          ref={inputRef}
           editable={editable}
           secureTextEntry={isPassword && !passwordVisible}
           placeholderTextColor={theme.colors.subtext}

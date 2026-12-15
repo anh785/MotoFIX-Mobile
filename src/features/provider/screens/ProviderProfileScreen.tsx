@@ -14,6 +14,7 @@ import {
   Dialog,
   ErrorState,
   Input,
+  type InputRef,
   LoadingIndicator,
   StatusBadge,
   useToast,
@@ -62,6 +63,8 @@ export function ProviderProfileScreen() {
   const isExisting = Boolean(profile);
   const hasActiveJob = isNonTerminalActiveBooking(activeBookingQuery.data);
   const blockedByActiveOrJob = Boolean(profile?.isActive) || hasActiveJob;
+  const radiusRef = useRef<InputRef | null>(null);
+  const addressRef = useRef<InputRef | null>(null);
 
   const {
     control,
@@ -418,6 +421,9 @@ export function ProviderProfileScreen() {
                   <Input
                     label="Tên cơ sở / tên thợ *"
                     placeholder="Ví dụ: Tiệm sửa xe Minh Phát"
+                    returnKeyType="next"
+                    submitBehavior="submit"
+                    onSubmitEditing={() => radiusRef.current?.focus()}
                     value={value}
                     onChangeText={onChange}
                     onBlur={onBlur}
@@ -433,9 +439,13 @@ export function ProviderProfileScreen() {
                 name="serviceRadiusKm"
                 render={({ field: { value, onChange } }) => (
                   <Input
+                    inputRef={radiusRef}
                     label="Bán kính phục vụ (km) *"
                     keyboardType="numeric"
                     placeholder="1 – 50"
+                    returnKeyType="next"
+                    submitBehavior="submit"
+                    onSubmitEditing={() => addressRef.current?.focus()}
                     value={value != null ? String(value) : ''}
                     onChangeText={(txt) => onChange(txt)}
                     editable={!blockedByActiveOrJob}
@@ -450,8 +460,13 @@ export function ProviderProfileScreen() {
                 render={({ field: { value, onChange, onBlur } }) => (
                   <View style={styles.addressBlock}>
                     <Input
+                      inputRef={addressRef}
                       label="Địa chỉ cơ sở *"
                       placeholder="Nhập địa chỉ để tìm kiếm..."
+                      returnKeyType="search"
+                      onSubmitEditing={() => {
+                        void handleSearchAddress();
+                      }}
                       value={value}
                       onChangeText={onChange}
                       onBlur={onBlur}

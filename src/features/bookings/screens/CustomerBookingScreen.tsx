@@ -1,7 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Image, Modal, RefreshControl, StyleSheet, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Modal, Platform, RefreshControl, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
 import { Header, Screen } from '@/components/layout';
 import { MotoFixMap } from '@/components/map/MotoFixMap';
@@ -752,7 +752,10 @@ export function CustomerBookingScreen() {
         animationType="fade"
         onRequestClose={() => setCancelOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
           <View
             style={[
               styles.modalCard,
@@ -769,6 +772,7 @@ export function CustomerBookingScreen() {
               value={cancelReason}
               onChangeText={setCancelReason}
               maxLength={300}
+              returnKeyType="done"
             />
             <View style={styles.modalActions}>
               <Button
@@ -788,7 +792,7 @@ export function CustomerBookingScreen() {
               />
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </Screen>
   );

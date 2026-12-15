@@ -1,6 +1,6 @@
 import { Feather } from '@expo/vector-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
@@ -13,6 +13,7 @@ import {
   EmptyState,
   ErrorState,
   Input,
+  type InputRef,
   LoadingIndicator,
   useToast,
 } from '@/components/ui';
@@ -56,6 +57,8 @@ export function VehiclesScreen() {
   });
 
   const isSubmitting = createMutation.isPending || updateMutation.isPending;
+  const modelRef = useRef<InputRef | null>(null);
+  const licensePlateRef = useRef<InputRef | null>(null);
 
   const startEdit = (vehicle: Vehicle) => {
     setFormError(null);
@@ -253,6 +256,9 @@ export function VehiclesScreen() {
                   label="Hãng xe"
                   placeholder="Ví dụ: Honda"
                   required
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => modelRef.current?.focus()}
                   editable={!isSubmitting}
                   value={value}
                   onChangeText={onChange}
@@ -267,9 +273,13 @@ export function VehiclesScreen() {
               name="model"
               render={({ field: { onChange, onBlur, value } }) => (
                 <Input
+                  inputRef={modelRef}
                   label="Dòng xe"
                   placeholder="Ví dụ: Vision"
                   required
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => licensePlateRef.current?.focus()}
                   editable={!isSubmitting}
                   value={value}
                   onChangeText={onChange}
@@ -284,10 +294,15 @@ export function VehiclesScreen() {
               name="licensePlate"
               render={({ field: { onChange, onBlur, value } }) => (
                 <Input
+                  inputRef={licensePlateRef}
                   label="Biển số"
                   placeholder="Ví dụ: 59X2-123.45"
                   hint="Tùy chọn, tối đa 30 ký tự"
                   autoCapitalize="characters"
+                  returnKeyType="done"
+                  onSubmitEditing={() => {
+                    void handleSubmit(onSubmit)();
+                  }}
                   editable={!isSubmitting}
                   value={value}
                   onChangeText={onChange}

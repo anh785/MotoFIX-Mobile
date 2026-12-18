@@ -4,6 +4,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
 import { getCurrentDeviceLocation } from '@/services/deviceLocation';
 import { updateProviderLocationApi } from '../api/providerApi';
+import { registerBackgroundSyncListener } from './providerBackgroundLocation';
 
 export const PROVIDER_GPS_SYNC_INTERVAL_MS = 30_000;
 export const PROVIDER_GPS_RETRY_DELAY_MS = 12_000;
@@ -201,6 +202,15 @@ class ProviderLocationService {
   startTracking(): void {
     if (this.state.tracking) return;
     this.setState({ tracking: true });
+    registerBackgroundSyncListener((coord) => {
+      this.setState({
+        lastCoord: { latitude: coord.latitude, longitude: coord.longitude },
+        accuracyM: coord.accuracyM,
+        lastSyncedAtMs: coord.syncedAtMs,
+        isStale: false,
+        errorMessage: null,
+      });
+    });
 
     void this.syncNow({ forceFresh: false }).catch(() => {});
 
@@ -244,6 +254,7 @@ class ProviderLocationService {
     this.activeAbort?.abort();
     this.activeAbort = null;
     this.clearRetryTimer();
+    registerBackgroundSyncListener(null);
 
     if (this.syncTimer) {
       clearInterval(this.syncTimer);

@@ -4,14 +4,22 @@ import { AuthGuard, RoleGuard } from '@/components/guards';
 import { useActiveBooking, useActiveBookingSync } from '@/features/bookings/hooks/useActiveBooking';
 import { useRealtimeNotifications } from '@/features/notifications/hooks/useRealtimeNotifications';
 import {
-  isNonTerminalActiveBooking,
   useProviderProfile,
   useProviderRealtimeSync,
 } from '@/features/provider/hooks/useProviderData';
+import {
+  startBackgroundLocationTask,
+  stopBackgroundLocationTask,
+} from '@/features/provider/services/providerBackgroundLocation';
+import { resolveProviderGpsMode } from '@/features/provider/services/providerBackgroundLocationPure';
 import { providerLocationService } from '@/features/provider/services/providerLocationService';
+import { useAuthStore } from '@/stores/authStore';
 import { MotoFixThemeProvider } from '@/theme';
+import { resolveActiveRole } from '@/utils/roles';
 
 function ProviderRuntimeBridge() {
+  const user = useAuthStore((s) => s.user);
+  const activeRole = resolveActiveRole(user);
   const profileQuery = useProviderProfile();
   const activeBookingQuery = useActiveBooking();
   const profile = profileQuery.data;
@@ -21,20 +29,25 @@ function ProviderRuntimeBridge() {
   useActiveBookingSync(activeBooking?.id);
   useRealtimeNotifications({ booking: activeBooking });
 
-  const shouldTrackGps =
-    profile?.approvalStatus === 'APPROVED' &&
-    (Boolean(profile.isActive) || isNonTerminalActiveBooking(activeBooking));
+  const gpsMode = resolveProviderGpsMode({
+    role: activeRole,
+    approvalStatus: profile?.approvalStatus,
+    isActive: profile?.isActive,
+    bookingStatus: activeBooking?.status,
+  });
 
   useEffect(() => {
-    if (shouldTrackGps) {
+    if (gpsMode !== 'OFF') {
       providerLocationService.startTracking();
+      void startBackgroundLocationTask(gpsMode);
     } else {
       providerLocationService.stopTracking();
+      void stopBackgroundLocationTask();
     }
     return () => {
       providerLocationService.stopTracking();
     };
-  }, [shouldTrackGps]);
+  }, [gpsMode]);
 
   return null;
 }

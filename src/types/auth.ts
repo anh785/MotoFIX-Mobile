@@ -29,12 +29,49 @@ export interface MobileLoginResponse extends LoginResponse {
   refreshExpiresAt: string;
 }
 
+export type GoogleAuthStatus = 'AUTHENTICATED' | 'REGISTRATION_REQUIRED' | 'LINK_REQUIRED';
+
+export interface GoogleProfilePreview {
+  email: string;
+  fullName: string | null;
+  avatarUrl: string | null;
+}
+
+export interface GoogleAuthRequest {
+  idToken: string;
+}
+
+export interface GoogleCompleteRegistrationRequest {
+  idToken: string;
+  fullName: string;
+  phone: string;
+  gender?: Gender | null;
+  avatarUrl?: string | null;
+}
+
+export interface GoogleLinkAccountRequest {
+  idToken: string;
+  password: string;
+}
+
+export interface MobileGoogleAuthResponse {
+  status: GoogleAuthStatus;
+  accessToken?: string;
+  tokenType?: string;
+  refreshToken?: string;
+  refreshExpiresAt?: string;
+  user?: AuthUser;
+  googleProfile?: GoogleProfilePreview | null;
+  message?: string | null;
+}
+
 export interface MobileRefreshRequest {
   refreshToken: string;
 }
 
 export interface MobileLogoutRequest {
   refreshToken?: string | null;
+  expoPushToken?: string | null;
 }
 
 export interface RegisterRequest {

@@ -37,6 +37,12 @@ import {
   useToggleProviderActiveMutation,
 } from '../hooks/useProviderData';
 import {
+  getBackgroundLocationStatus,
+  requestBackgroundLocationPermission,
+  startBackgroundLocationTask,
+  type BackgroundLocationPermissionStatus,
+} from '../services/providerBackgroundLocation';
+import {
   providerLocationService,
   useProviderLocationState,
 } from '../services/providerLocationService';
@@ -59,6 +65,7 @@ export function ProviderHomeScreen() {
 
   const [toggleError, setToggleError] = useState<string | null>(null);
   const [pendingToggleTarget, setPendingToggleTarget] = useState<boolean | null>(null);
+  const [bgPermStatus, setBgPermStatus] = useState<BackgroundLocationPermissionStatus | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const incomingOffers = incomingQuery.data ?? [];
@@ -87,6 +94,30 @@ export function ProviderHomeScreen() {
   const isApproved = profile?.approvalStatus === 'APPROVED';
   const isOnline = Boolean(profile?.isActive);
 
+  useEffect(() => {
+    if (!isOnline && !hasActiveJob) return;
+    let active = true;
+    void getBackgroundLocationStatus().then((status) => {
+      if (active) setBgPermStatus(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOnline, hasActiveJob]);
+
+  const handleRequestBgLocation = async () => {
+    const status = await requestBackgroundLocationPermission();
+    setBgPermStatus(status);
+    if (status.backgroundGranted) {
+      await startBackgroundLocationTask(
+        activeBooking?.status === 'PROVIDER_EN_ROUTE' ? 'EN_ROUTE' : 'IDLE_ONLINE',
+      );
+      showToast('Đã bật cập nhật vị trí GPS chạy nền', 'success');
+    } else if (!status.canAskAgain) {
+      void Linking.openSettings();
+    }
+  };
+
   const handleToggleOnline = async (nextVal: boolean) => {
     if (!profile) return;
     setToggleError(null);
@@ -105,6 +136,15 @@ export function ProviderHomeScreen() {
         nextActive: nextVal,
         hasActiveBooking: hasActiveJob,
       });
+      if (nextVal) {
+        const bgStatus = await requestBackgroundLocationPermission();
+        setBgPermStatus(bgStatus);
+        if (bgStatus.backgroundGranted) {
+          void startBackgroundLocationTask(
+            activeBooking?.status === 'PROVIDER_EN_ROUTE' ? 'EN_ROUTE' : 'IDLE_ONLINE',
+          );
+        }
+      }
       showToast(
         nextVal ? 'Đã bật trạng thái sẵn sàng nhận đơn' : 'Đã tắt trạng thái nhận đơn',
         'success',
@@ -311,6 +351,28 @@ export function ProviderHomeScreen() {
                   />
                 ) : null}
               </View>
+
+              {(isOnline || hasActiveJob) && bgPermStatus && !bgPermStatus.backgroundGranted ? (
+                <View
+                  style={[
+                    styles.alertBox,
+                    {
+                      backgroundColor: theme.colors.warningLight,
+                      borderColor: theme.colors.warningBorder,
+                      borderRadius: theme.radii.default,
+                    },
+                  ]}
+                >
+                  <AppText variant="caption" style={{ color: theme.colors.warningText }}>
+                    Cấp quyền vị trí chạy nền (&quot;Luôn cho phép&quot;) để tiếp tục cập nhật GPS khi khóa màn hình hoặc mở bản đồ dẫn đường.
+                  </AppText>
+                  <Pressable onPress={() => void handleRequestBgLocation()}>
+                    <AppText variant="caption" weight={theme.fontWeights.bold} tone="primaryDark">
+                      {bgPermStatus.canAskAgain ? 'Cấp quyền vị trí nền →' : 'Mở Cài đặt →'}
+                    </AppText>
+                  </Pressable>
+                </View>
+              ) : null}
 
               {!isApproved ? (
                 <View

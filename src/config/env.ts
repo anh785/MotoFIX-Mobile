@@ -9,6 +9,10 @@ export interface AppEnvConfig {
   apiTimeoutMs: number;
   isRenderHosted: boolean;
   mapboxPublicToken: string | null;
+  googleWebClientId: string | null;
+  googleIosClientId: string | null;
+  googleIosUrlScheme: string | null;
+  easProjectId: string;
   validationWarnings: string[];
 }
 
@@ -117,6 +121,11 @@ function loadEnvConfig(): AppEnvConfig {
     }
   }
 
+  const googleWebClientId = trimOrNull(process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID);
+  const googleIosClientId = trimOrNull(process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID);
+  const googleIosUrlScheme = trimOrNull(process.env.EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME);
+  const easProjectId = '6d52891d-f774-4a76-8a31-f234d62065a2';
+
   return {
     appEnv,
     apiBaseUrl,
@@ -126,6 +135,10 @@ function loadEnvConfig(): AppEnvConfig {
     apiTimeoutMs,
     isRenderHosted: isRenderHostUrl(apiBaseUrl),
     mapboxPublicToken,
+    googleWebClientId,
+    googleIosClientId,
+    googleIosUrlScheme,
+    easProjectId,
     validationWarnings: warnings,
   };
 }

@@ -1,3 +1,5 @@
+// Top-level import ensures TaskManager.defineTask runs on headless background launches
+import '@/features/provider/services/providerBackgroundLocation';
 import NetInfo from '@react-native-community/netinfo';
 import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
@@ -9,7 +11,13 @@ import { registerOfflineDetector } from '@/api/errorHandler';
 import { queryClient, subscribeAppStateFocus } from '@/api/queryClient';
 import { ToastProvider } from '@/components/ui';
 import { bootstrapSession } from '@/features/auth/services/sessionManager';
+import { usePushNotifications } from '@/features/notifications/hooks/usePushNotifications';
 import { MotoFixThemeProvider } from '@/theme';
+
+function PushNotificationBridge() {
+  usePushNotifications();
+  return null;
+}
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -43,6 +51,7 @@ export default function RootLayout() {
       <QueryClientProvider client={queryClient}>
         <MotoFixThemeProvider initialTheme="customer">
           <ToastProvider>
+            <PushNotificationBridge />
             <StatusBar style="dark" />
             <Stack
               screenOptions={{

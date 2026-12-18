@@ -8,7 +8,19 @@
     "scheme": "motofixmobile",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.lequanh3008.MotoFIXMobile",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "MotoFix cần quyền vị trí khi sử dụng ứng dụng để xác định điểm cứu hộ và dẫn đường.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "MotoFix cần quyền vị trí chạy nền để tiếp tục cập nhật vị trí thợ cứu hộ khi chuyển sang Google Maps/Apple Maps hoặc khóa màn hình.",
+        "NSCameraUsageDescription": "MotoFix cần quyền máy ảnh để chụp ảnh sự cố xe và giấy tờ xác minh.",
+        "NSPhotoLibraryUsageDescription": "MotoFix cần quyền truy cập thư viện ảnh để tải ảnh đại diện, ảnh sự cố xe và tin nhắn.",
+        "UIBackgroundModes": [
+          "location",
+          "remote-notification"
+        ]
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -18,7 +30,15 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.lequanh3008.MotoFIXMobile"
+      "package": "com.lequanh3008.MotoFIXMobile",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "POST_NOTIFICATIONS"
+      ]
     },
     "web": {
       "output": "server",
@@ -47,8 +67,17 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "MotoFix cần quyền vị trí khi sử dụng ứng dụng để xác định điểm cứu hộ xe máy.",
-          "isAndroidBackgroundLocationEnabled": false,
-          "isAndroidForegroundServiceEnabled": false
+          "locationAlwaysAndWhenInUsePermission": "MotoFix cần quyền vị trí luôn luôn để duy trì cập nhật vị trí thợ cứu hộ khi chạy nền.",
+          "locationAlwaysPermission": "MotoFix cần quyền vị trí chạy nền để tiếp tục đồng bộ vị trí thợ khi chuyển sang ứng dụng bản đồ.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#2563EB",
+          "defaultChannel": "booking_updates_v2"
         }
       ],
       "expo-video",

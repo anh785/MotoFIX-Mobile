@@ -21,6 +21,8 @@ import {
   MediaLightboxOverlay,
 } from '@/features/media/components/MediaGallery';
 import { normalizeMediaItems } from '@/features/media/utils/mediaUtils';
+import { shareRescueLocation } from '@/features/bookings/utils/navigationLinks';
+import { resolveSearchRoundUiState } from '@/features/chat/utils/chatMessages';
 import {
   AppText,
   Avatar,
@@ -305,6 +307,7 @@ export function BookingSearchingScreen({
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const countdownVerifiedForRef = useRef<string | null>(null);
+  const searchLockRef = useRef(false);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -345,18 +348,29 @@ export function BookingSearchingScreen({
 
   const acceptedOffers = useMemo(() => {
     const list = offersQuery.data ?? [];
-    return list.filter((offer) => {
-      if (offer.status !== 'ACCEPTED') return false;
-      const expMs = parseBackendDateTime(offer.expiresAt);
-      if (expMs != null && expMs <= nowMs) return false;
-      return true;
-    });
-  }, [offersQuery.data, nowMs]);
+    return list.filter((offer) => offer.status === 'ACCEPTED');
+  }, [offersQuery.data]);
+
+  const searchUi = resolveSearchRoundUiState({
+    searchRound: currentRound,
+    currentRoundCandidatesCount: booking.currentRoundCandidatesCount,
+    canSearchAgain: Boolean(booking.canSearchAgain),
+    remainingWaitSec,
+    acceptedOffersCount: acceptedOffers.length,
+  });
 
   const handleExpandSearch = async () => {
-    if (!booking.canSearchAgain || nextRadiusKm == null || triggerSearchRound.isPending) return;
+    if (
+      searchLockRef.current ||
+      !booking.canSearchAgain ||
+      nextRadiusKm == null ||
+      triggerSearchRound.isPending
+    ) {
+      return;
+    }
+    searchLockRef.current = true;
     try {
-      const res = await triggerSearchRound.mutateAsync();
+      const res = await triggerSearchRound.mutateAsync(currentRound);
       showToast(
         res.message || `Đã mở rộng tìm kiếm lên ${res.searchRadiusKm ?? res.radiusKm} km`,
         'success',
@@ -364,6 +378,12 @@ export function BookingSearchingScreen({
     } catch (err) {
       const apiErr = normalizeApiError(err);
       showToast(apiErr.message || 'Chưa thể mở rộng bán kính tìm kiếm lúc này.', 'error');
+      if (apiErr.status === 400 || apiErr.status === 409) {
+        void onRefetchBooking?.();
+        void offersQuery.refetch();
+      }
+    } finally {
+      searchLockRef.current = false;
     }
   };
 
@@ -600,17 +620,36 @@ export function BookingSearchingScreen({
                   Yêu cầu của bạn
                 </AppText>
               </View>
-              <Pressable
-                onPress={() => setSummaryOpen(true)}
-                hitSlop={8}
-                accessibilityRole="button"
-                style={styles.inlineBtnLink}
-              >
-                <AppText variant="caption" tone="primary" weight={theme.fontWeights.bold}>
-                  Xem lại
-                </AppText>
-                <Feather name="chevron-right" size={14} color={theme.colors.primary} />
-              </Pressable>
+              <View style={styles.inlineIconTitle}>
+                <Pressable
+                  onPress={() => {
+                    void shareRescueLocation({
+                      address: booking.address,
+                      latitude: booking.latitude,
+                      longitude: booking.longitude,
+                    });
+                  }}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  style={styles.inlineBtnLink}
+                >
+                  <Feather name="share-2" size={13} color={theme.colors.primary} />
+                  <AppText variant="caption" tone="primary" weight={theme.fontWeights.bold}>
+                    Chia sẻ
+                  </AppText>
+                </Pressable>
+                <Pressable
+                  onPress={() => setSummaryOpen(true)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  style={styles.inlineBtnLink}
+                >
+                  <AppText variant="caption" tone="primary" weight={theme.fontWeights.bold}>
+                    Xem lại
+                  </AppText>
+                  <Feather name="chevron-right" size={14} color={theme.colors.primary} />
+                </Pressable>
+              </View>
             </View>
             <AppText variant="caption" tone="subtext" numberOfLines={2}>
               {vehicleTitle} · {booking.problemDescription}
@@ -674,9 +713,12 @@ export function BookingSearchingScreen({
                 <Feather name="radio" size={15} color={theme.colors.primary} />
                 <AppText variant="caption" weight={theme.fontWeights.bold}>
                   Vòng {currentRound}/3 ({currentRadiusKm} km)
+                  {booking.currentRoundCandidatesCount != null
+                    ? ` · Lượt này: ${booking.currentRoundCandidatesCount} thợ`
+                    : ''}
                 </AppText>
               </View>
-              {nextRadiusKm != null && remainingWaitSec != null && remainingWaitSec > 0 ? (
+              {searchUi.showCountdown && remainingWaitSec != null ? (
                 <View
                   style={[
                     styles.countdownBadge,
@@ -688,20 +730,38 @@ export function BookingSearchingScreen({
                     Mở rộng sau {formatCountdownSeconds(remainingWaitSec)}
                   </AppText>
                 </View>
+              ) : searchUi.isInstantEligible ? (
+                <View
+                  style={[
+                    styles.countdownBadge,
+                    {
+                      backgroundColor: theme.colors.primaryLight,
+                      borderColor: theme.colors.primaryBorder,
+                    },
+                  ]}
+                >
+                  <AppText
+                    variant="caption"
+                    style={{ color: theme.colors.primaryDark }}
+                    weight={theme.fontWeights.bold}
+                  >
+                    Dưới 5 thợ · Mở rộng ngay
+                  </AppText>
+                </View>
               ) : null}
             </View>
 
-            {acceptedOffers.length === 0 && nextRadiusKm != null ? (
+            {searchUi.showExpandButton && nextRadiusKm != null ? (
               <Button
                 title={
-                  booking.canSearchAgain
+                  searchUi.buttonEnabled
                     ? `Mở rộng bán kính lên ${nextRadiusKm} km`
                     : `Chờ hết thời gian để mở rộng lên ${nextRadiusKm} km`
                 }
                 variant="secondary"
                 size="sm"
                 fullWidth
-                disabled={!booking.canSearchAgain || triggerSearchRound.isPending}
+                disabled={!searchUi.buttonEnabled || triggerSearchRound.isPending}
                 loading={triggerSearchRound.isPending}
                 onPress={() => {
                   void handleExpandSearch();

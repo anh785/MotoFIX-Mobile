@@ -33,6 +33,7 @@ import {
   getFocusedRescueRedirectBookingId,
   shouldRedirectMissingRescueLocation,
 } from '@/features/bookings/utils/navigationGuards';
+import { shareRescueLocation } from '@/features/bookings/utils/navigationLinks';
 import {
   rescueDetailsSchema,
   type RescueDetailsFormValues,
@@ -473,16 +474,36 @@ export function RescueDetailsScreen() {
                 {confirmedLocation.address}
               </AppText>
             </View>
-            <Pressable
-              onPress={() => router.back()}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Đổi vị trí cứu hộ"
-            >
-              <AppText variant="caption" tone="primary" weight={theme.fontWeights.bold}>
-                Đổi vị trí
-              </AppText>
-            </Pressable>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Pressable
+                onPress={() => {
+                  void shareRescueLocation({
+                    address: confirmedLocation.address,
+                    latitude: confirmedLocation.latitude,
+                    longitude: confirmedLocation.longitude,
+                  });
+                }}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Chia sẻ vị trí cứu hộ"
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+              >
+                <Feather name="share-2" size={13} color={theme.colors.primaryDark} />
+                <AppText variant="caption" tone="primary" weight={theme.fontWeights.bold}>
+                  Chia sẻ
+                </AppText>
+              </Pressable>
+              <Pressable
+                onPress={() => router.back()}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Đổi vị trí cứu hộ"
+              >
+                <AppText variant="caption" tone="primary" weight={theme.fontWeights.bold}>
+                  Đổi vị trí
+                </AppText>
+              </Pressable>
+            </View>
           </View>
         </View>
 

@@ -1,8 +1,19 @@
 import { Feather } from '@expo/vector-icons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Image as ExpoImage } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+} from 'react';
+import {
+  ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -14,26 +25,39 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { normalizeApiError } from '@/api/errorHandler';
-import { AppText, Button, ErrorState, LoadingIndicator } from '@/components/ui';
+import { AppText, Button, ErrorState, LoadingIndicator, useToast } from '@/components/ui';
+import { MediaLightboxOverlay } from '@/features/media/components/MediaGallery';
+import type { NormalizedMediaItem } from '@/features/media/utils/mediaUtils';
 import { useNotificationStore } from '@/features/notifications/store/notificationStore';
 import { useWebSocketStatus } from '@/hooks/useWebSocket';
 import { useAuthStore } from '@/stores/authStore';
 import { useAppTheme } from '@/theme';
 import type { ActiveBooking } from '@/types/booking';
-import type { ChatMessageResponse } from '@/types/chat';
+import type { ChatMediaType, ChatMessageResponse } from '@/types/chat';
 import {
   canReadBookingChat,
   canSendBookingChat,
   isBookingChatReadOnly,
 } from '@/utils/bookingRules';
-import { CHAT_MAX_LENGTH } from '../api/chatApi';
-import { useBookingChat, useSendChatMessage } from '../hooks/useBookingChat';
+import {
+  CHAT_MAX_LENGTH,
+  getChatMessageMediaUrlApi,
+  uploadChatMediaApi,
+  type NativeChatUploadFile,
+} from '../api/chatApi';
+import {
+  useBookingChat,
+  useBookingChatContact,
+  useSendChatMessage,
+} from '../hooks/useBookingChat';
 import { useChatStore, type ChatRole } from '../services/chatStore';
 import {
   formatChatDateDivider,
   formatChatTime,
   getChatDateKey,
-  validateChatDraft,
+  sanitizePhoneForDial,
+  validateChatMediaAsset,
+  validateChatSubmission,
 } from '../utils/chatMessages';
 
 export interface FlowChatWidgetProps {
@@ -47,6 +71,177 @@ type ChatRow =
   | { type: 'divider'; id: string; label: string }
   | { type: 'message'; id: string; message: ChatMessageResponse };
 
+interface PendingChatMedia {
+  file: NativeChatUploadFile;
+  fileSize?: number;
+  mediaType: ChatMediaType;
+  progress: number;
+  status: 'ready' | 'uploading' | 'uploaded' | 'error';
+  uploadedPath?: string;
+  mimeType?: string;
+  fileSizeBytes?: number;
+  error?: string;
+}
+
+function formatMediaSize(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function ChatMessageMedia({
+  bookingId,
+  msg,
+  isMe,
+  onOpenLightbox,
+}: {
+  bookingId: string;
+  msg: ChatMessageResponse;
+  isMe: boolean;
+  onOpenLightbox: (item: NormalizedMediaItem) => void;
+}) {
+  const { theme } = useAppTheme();
+  const [fetchedUrl, setFetchedUrl] = useState<string | null>(null);
+  const [loadingUrl, setLoadingUrl] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const refreshedOnceRef = useRef(false);
+
+  const effectiveUrl = msg.mediaUrl || fetchedUrl;
+
+  const loadSignedUrl = useCallback(async () => {
+    if (!msg.mediaType) return;
+    setLoadingUrl(true);
+    setFailed(false);
+    try {
+      const res = await getChatMessageMediaUrlApi(bookingId, msg.id);
+      setFetchedUrl(res.url);
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoadingUrl(false);
+    }
+  }, [bookingId, msg.id, msg.mediaType]);
+
+  useEffect(() => {
+    if (!msg.mediaType || effectiveUrl || failed) return;
+    let active = true;
+    void (async () => {
+      try {
+        const res = await getChatMessageMediaUrlApi(bookingId, msg.id);
+        if (active) setFetchedUrl(res.url);
+      } catch {
+        if (active) setFailed(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [bookingId, msg.id, msg.mediaType, effectiveUrl, failed]);
+
+  if (!msg.mediaType) return null;
+
+  if (failed) {
+    return (
+      <Pressable
+        onPress={() => {
+          refreshedOnceRef.current = false;
+          void loadSignedUrl();
+        }}
+        style={[
+          styles.mediaFallbackBtn,
+          {
+            backgroundColor: isMe ? 'rgba(255,255,255,0.16)' : theme.colors.gray,
+          },
+        ]}
+      >
+        <Feather
+          name="refresh-cw"
+          size={14}
+          color={isMe ? theme.colors.white : theme.colors.subtext}
+        />
+        <AppText
+          variant="caption"
+          style={{ color: isMe ? theme.colors.white : theme.colors.subtext }}
+        >
+          Không tải được {msg.mediaType === 'VIDEO' ? 'video' : 'ảnh'} · Chạm để thử lại
+        </AppText>
+      </Pressable>
+    );
+  }
+
+  if (loadingUrl || !effectiveUrl) {
+    return (
+      <View
+        style={[
+          styles.mediaLoadingPill,
+          {
+            backgroundColor: isMe ? 'rgba(255,255,255,0.16)' : theme.colors.gray,
+          },
+        ]}
+      >
+        <ActivityIndicator size="small" color={isMe ? theme.colors.white : theme.colors.primary} />
+        <AppText
+          variant="caption"
+          style={{ color: isMe ? theme.colors.white : theme.colors.subtext }}
+        >
+          Đang tải {msg.mediaType === 'VIDEO' ? 'video' : 'ảnh'}...
+        </AppText>
+      </View>
+    );
+  }
+
+  if (msg.mediaType === 'VIDEO') {
+    return (
+      <Pressable
+        onPress={() =>
+          onOpenLightbox({
+            url: effectiveUrl,
+            type: 'VIDEO',
+          })
+        }
+        accessibilityRole="button"
+        accessibilityLabel="Phát video tin nhắn"
+        style={styles.videoThumbBox}
+      >
+        <View style={styles.videoPlayCircle}>
+          <Feather name="play" size={20} color="#FFFFFF" />
+        </View>
+        <AppText variant="caption" weight={theme.fontWeights.bold} style={{ color: '#FFFFFF' }}>
+          Video đính kèm · Chạm để phát
+        </AppText>
+      </Pressable>
+    );
+  }
+
+  return (
+    <Pressable
+      onPress={() =>
+        onOpenLightbox({
+          url: effectiveUrl,
+          type: 'IMAGE',
+        })
+      }
+      accessibilityRole="button"
+      accessibilityLabel="Xem ảnh tin nhắn toàn màn hình"
+      style={styles.imageThumbWrap}
+    >
+      <ExpoImage
+        source={{ uri: effectiveUrl }}
+        style={styles.imageThumb}
+        contentFit="cover"
+        onError={() => {
+          if (!refreshedOnceRef.current) {
+            refreshedOnceRef.current = true;
+            void loadSignedUrl();
+          } else {
+            setFailed(true);
+          }
+        }}
+      />
+    </Pressable>
+  );
+}
+
 export function FlowChatWidget({
   booking,
   role,
@@ -54,6 +249,7 @@ export function FlowChatWidget({
   initialOpen = false,
 }: FlowChatWidgetProps) {
   const { theme } = useAppTheme();
+  const { showToast } = useToast();
   const insets = useSafeAreaInsets();
   const user = useAuthStore((s) => s.user);
   const wsStatus = useWebSocketStatus();
@@ -68,8 +264,10 @@ export function FlowChatWidget({
   const [draft, setDraft] = useState('');
   const [sendError, setSendError] = useState<string | null>(null);
   const [isNearBottom, setIsNearBottom] = useState(true);
+  const [pendingMedia, setPendingMedia] = useState<PendingChatMedia | null>(null);
+  const [lightboxItem, setLightboxItem] = useState<NormalizedMediaItem | null>(null);
 
-  const listRef = useRef<FlatList<ChatRow>>(null);
+  const listRef = useRef<ComponentRef<typeof FlatList<ChatRow>>>(null);
   const sendingRef = useRef(false);
   const prevLastMsgIdRef = useRef<string | null>(null);
 
@@ -80,6 +278,7 @@ export function FlowChatWidget({
     enabled: canRead,
     isOpen,
   });
+  const contactQuery = useBookingChatContact(booking.id, isOpen && canSend);
   const sendMutation = useSendChatMessage(booking.id);
 
   const messages = chatQuery.messages;
@@ -143,8 +342,80 @@ export function FlowChatWidget({
 
   const resolvedCounterpart =
     counterpartLabel ||
+    contactQuery.data?.counterpartName ||
     messages.find((m) => m.senderId !== user?.id)?.senderName ||
     (role === 'CUSTOMER' ? 'Thợ sửa xe phụ trách' : 'Khách hàng');
+
+  const dialPhone = sanitizePhoneForDial(contactQuery.data?.counterpartPhone);
+  const canDial = Boolean(canSend && contactQuery.data?.canCall && dialPhone);
+
+  const handleCallCounterpart = async () => {
+    if (!canDial || !dialPhone) {
+      showToast('Đối phương chưa có số điện thoại liên hệ hợp lệ.', 'info');
+      return;
+    }
+    try {
+      await Linking.openURL(`tel:${dialPhone}`);
+    } catch {
+      showToast('Thiết bị không hỗ trợ mở trình gọi điện.', 'error');
+    }
+  };
+
+  const enqueuePickerAsset = (asset: ImagePicker.ImagePickerAsset) => {
+    const fileName =
+      asset.fileName ||
+      `chat_${Date.now()}.${asset.type === 'video' ? 'mp4' : 'jpg'}`;
+    const mimeType =
+      asset.mimeType || (asset.type === 'video' ? 'video/mp4' : 'image/jpeg');
+    const check = validateChatMediaAsset({
+      name: fileName,
+      type: mimeType,
+      fileSize: asset.fileSize,
+    });
+    if (!check.valid) {
+      setSendError(check.message);
+      return;
+    }
+    setSendError(null);
+    setPendingMedia({
+      file: { uri: asset.uri, name: fileName, type: mimeType },
+      fileSize: asset.fileSize ?? undefined,
+      mediaType: check.mediaType,
+      progress: 0,
+      status: 'ready',
+    });
+  };
+
+  const handlePickGallery = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      showToast('Vui lòng cấp quyền thư viện ảnh để gửi ảnh hoặc video.', 'info');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images', 'videos'],
+      allowsMultipleSelection: false,
+      quality: 0.8,
+    });
+    if (!result.canceled && result.assets.length > 0) {
+      enqueuePickerAsset(result.assets[0]);
+    }
+  };
+
+  const handleCaptureCamera = async () => {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      showToast('Vui lòng cấp quyền camera để chụp ảnh gửi trực tiếp.', 'info');
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ['images'],
+      quality: 0.8,
+    });
+    if (!result.canceled && result.assets.length > 0) {
+      enqueuePickerAsset(result.assets[0]);
+    }
+  };
 
   const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
@@ -156,8 +427,11 @@ export function FlowChatWidget({
   };
 
   const handleSend = async () => {
-    if (!canSend || sendingRef.current || sendMutation.isPending) return;
-    const validationErr = validateChatDraft(draft);
+    if (!canSend || sendingRef.current || sendMutation.isPending || pendingMedia?.status === 'uploading') {
+      return;
+    }
+    const hasMedia = Boolean(pendingMedia);
+    const validationErr = validateChatSubmission(draft, hasMedia);
     if (validationErr) {
       setSendError(validationErr);
       return;
@@ -168,8 +442,64 @@ export function FlowChatWidget({
     setSendError(null);
 
     try {
-      await sendMutation.mutateAsync(trimmed);
+      let uploadedPath = pendingMedia?.uploadedPath;
+      let uploadedMime = pendingMedia?.mimeType;
+      let uploadedSize = pendingMedia?.fileSizeBytes;
+      let uploadedType = pendingMedia?.mediaType;
+
+      if (pendingMedia && !uploadedPath) {
+        setPendingMedia((prev) =>
+          prev ? { ...prev, status: 'uploading', progress: 0, error: undefined } : prev,
+        );
+        try {
+          const uploaded = await uploadChatMediaApi(
+            booking.id,
+            pendingMedia.file,
+            (pct) => {
+              setPendingMedia((prev) => (prev ? { ...prev, progress: pct } : prev));
+            },
+          );
+          uploadedPath = uploaded.mediaPath;
+          uploadedMime = uploaded.mimeType;
+          uploadedSize = uploaded.fileSizeBytes;
+          uploadedType = uploaded.mediaType;
+          setPendingMedia((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: 'uploaded',
+                  progress: 100,
+                  uploadedPath,
+                  mimeType: uploadedMime,
+                  fileSizeBytes: uploadedSize,
+                  error: undefined,
+                }
+              : prev,
+          );
+        } catch (uploadErr) {
+          const apiErr = normalizeApiError(uploadErr);
+          const errMsg = apiErr.message || 'Tải lên media thất bại. Vui lòng thử lại.';
+          setPendingMedia((prev) =>
+            prev ? { ...prev, status: 'error', error: errMsg } : prev,
+          );
+          setSendError(errMsg);
+          return;
+        }
+      }
+
+      await sendMutation.mutateAsync(
+        uploadedPath
+          ? {
+              message: trimmed,
+              mediaPath: uploadedPath,
+              mediaType: uploadedType,
+              mediaMimeType: uploadedMime,
+              mediaSizeBytes: uploadedSize,
+            }
+          : trimmed,
+      );
       setDraft('');
+      setPendingMedia(null);
       setIsNearBottom(true);
     } catch (err) {
       const apiErr = normalizeApiError(err);
@@ -187,6 +517,8 @@ export function FlowChatWidget({
 
   const charCount = draft.length;
   const overLimit = charCount > CHAT_MAX_LENGTH;
+  const isBusy = sendMutation.isPending || pendingMedia?.status === 'uploading';
+  const canSubmit = canSend && !isBusy && !overLimit && (Boolean(draft.trim()) || Boolean(pendingMedia));
 
   return (
     <>
@@ -226,7 +558,13 @@ export function FlowChatWidget({
       <Modal
         visible={isOpen}
         animationType="slide"
-        onRequestClose={() => setIsOpen(false)}
+        onRequestClose={() => {
+          if (lightboxItem) {
+            setLightboxItem(null);
+          } else {
+            setIsOpen(false);
+          }
+        }}
       >
         <KeyboardAvoidingView
           style={[
@@ -256,15 +594,43 @@ export function FlowChatWidget({
                 {resolvedCounterpart}
               </AppText>
             </View>
-            <Pressable
-              onPress={() => setIsOpen(false)}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Đóng trò chuyện"
-              style={styles.closeBtn}
-            >
-              <Feather name="x" size={22} color={theme.colors.text} />
-            </Pressable>
+            <View style={styles.headerActions}>
+              {canSend ? (
+                <Pressable
+                  onPress={() => {
+                    void handleCallCounterpart();
+                  }}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Gọi ${resolvedCounterpart}`}
+                  style={[
+                    styles.callBtn,
+                    {
+                      backgroundColor: theme.colors.primaryLight,
+                      borderColor: theme.colors.primaryBorder,
+                    },
+                  ]}
+                >
+                  <Feather name="phone" size={14} color={theme.colors.primaryDark} />
+                  <AppText
+                    variant="caption"
+                    weight={theme.fontWeights.bold}
+                    style={{ color: theme.colors.primaryDark }}
+                  >
+                    Gọi
+                  </AppText>
+                </Pressable>
+              ) : null}
+              <Pressable
+                onPress={() => setIsOpen(false)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng trò chuyện"
+                style={styles.closeBtn}
+              >
+                <Feather name="x" size={22} color={theme.colors.text} />
+              </Pressable>
+            </View>
           </View>
 
           {wsStatus !== 'connected' ? (
@@ -359,12 +725,20 @@ export function FlowChatWidget({
                             : { backgroundColor: theme.colors.white, borderColor: theme.colors.border },
                         ]}
                       >
-                        <AppText
-                          variant="body"
-                          style={{ color: isMe ? theme.colors.white : theme.colors.text }}
-                        >
-                          {msg.message}
-                        </AppText>
+                        <ChatMessageMedia
+                          bookingId={booking.id}
+                          msg={msg}
+                          isMe={isMe}
+                          onOpenLightbox={(mediaItem) => setLightboxItem(mediaItem)}
+                        />
+                        {msg.message ? (
+                          <AppText
+                            variant="body"
+                            style={{ color: isMe ? theme.colors.white : theme.colors.text }}
+                          >
+                            {msg.message}
+                          </AppText>
+                        ) : null}
                         <AppText
                           variant="caption"
                           style={{
@@ -431,7 +805,128 @@ export function FlowChatWidget({
                   {sendError}
                 </AppText>
               ) : null}
+
+              {pendingMedia ? (
+                <View
+                  style={[
+                    styles.pendingMediaBar,
+                    {
+                      backgroundColor: theme.colors.gray,
+                      borderColor: theme.colors.border,
+                      borderRadius: theme.radii.default,
+                    },
+                  ]}
+                >
+                  {pendingMedia.mediaType === 'IMAGE' ? (
+                    <ExpoImage
+                      source={{ uri: pendingMedia.file.uri }}
+                      style={styles.pendingThumb}
+                      contentFit="cover"
+                    />
+                  ) : (
+                    <View style={styles.pendingVideoBox}>
+                      <Feather name="film" size={18} color="#FFFFFF" />
+                    </View>
+                  )}
+                  <View style={styles.pendingMeta}>
+                    <AppText variant="caption" weight={theme.fontWeights.bold} numberOfLines={1}>
+                      {pendingMedia.file.name}
+                    </AppText>
+                    <AppText variant="caption" tone="subtext">
+                      {pendingMedia.status === 'uploading'
+                        ? `Đang tải lên ${pendingMedia.progress}%...`
+                        : pendingMedia.status === 'error'
+                          ? pendingMedia.error || 'Tải lên thất bại'
+                          : formatMediaSize(pendingMedia.fileSize) || pendingMedia.mediaType}
+                    </AppText>
+                    {pendingMedia.status === 'uploading' ? (
+                      <View style={styles.progressTrack}>
+                        <View
+                          style={[
+                            styles.progressFill,
+                            {
+                              width: `${pendingMedia.progress}%`,
+                              backgroundColor: theme.colors.primary,
+                            },
+                          ]}
+                        />
+                      </View>
+                    ) : null}
+                  </View>
+                  {pendingMedia.status === 'error' ? (
+                    <Pressable
+                      onPress={() => {
+                        void handleSend();
+                      }}
+                      style={[
+                        styles.retryChip,
+                        {
+                          backgroundColor: theme.colors.primaryLight,
+                          borderColor: theme.colors.primaryBorder,
+                        },
+                      ]}
+                    >
+                      <AppText
+                        variant="caption"
+                        weight={theme.fontWeights.bold}
+                        style={{ color: theme.colors.primaryDark }}
+                      >
+                        Thử lại
+                      </AppText>
+                    </Pressable>
+                  ) : null}
+                  <Pressable
+                    onPress={() => {
+                      setPendingMedia(null);
+                      setSendError(null);
+                    }}
+                    disabled={isBusy}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Xóa tệp đính kèm"
+                  >
+                    <Feather name="x" size={18} color={theme.colors.subtext} />
+                  </Pressable>
+                </View>
+              ) : null}
+
               <View style={styles.composerRow}>
+                <Pressable
+                  onPress={() => {
+                    void handleCaptureCamera();
+                  }}
+                  disabled={isBusy}
+                  accessibilityRole="button"
+                  accessibilityLabel="Chụp ảnh gửi tin nhắn"
+                  style={[
+                    styles.mediaIconBtn,
+                    {
+                      backgroundColor: theme.colors.gray,
+                      borderColor: theme.colors.border,
+                      borderRadius: theme.radii.default,
+                    },
+                  ]}
+                >
+                  <Feather name="camera" size={18} color={theme.colors.subtext} />
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    void handlePickGallery();
+                  }}
+                  disabled={isBusy}
+                  accessibilityRole="button"
+                  accessibilityLabel="Chọn ảnh hoặc video"
+                  style={[
+                    styles.mediaIconBtn,
+                    {
+                      backgroundColor: theme.colors.gray,
+                      borderColor: theme.colors.border,
+                      borderRadius: theme.radii.default,
+                    },
+                  ]}
+                >
+                  <Feather name="image" size={18} color={theme.colors.subtext} />
+                </Pressable>
                 <TextInput
                   value={draft}
                   onChangeText={(txt) => {
@@ -441,7 +936,7 @@ export function FlowChatWidget({
                   placeholder="Nhập tin nhắn..."
                   placeholderTextColor={theme.colors.subtext}
                   multiline
-                  editable={!sendMutation.isPending}
+                  editable={!isBusy}
                   style={[
                     styles.input,
                     {
@@ -456,16 +951,15 @@ export function FlowChatWidget({
                   onPress={() => {
                     void handleSend();
                   }}
-                  disabled={!canSend || sendMutation.isPending || !draft.trim() || overLimit}
+                  disabled={!canSubmit}
                   accessibilityRole="button"
                   accessibilityLabel="Gửi tin nhắn"
                   style={[
                     styles.sendBtn,
                     {
-                      backgroundColor:
-                        !canSend || sendMutation.isPending || !draft.trim() || overLimit
-                          ? theme.colors.border
-                          : theme.colors.primary,
+                      backgroundColor: !canSubmit
+                        ? theme.colors.border
+                        : theme.colors.primary,
                       borderRadius: theme.radii.default,
                     },
                   ]}
@@ -483,6 +977,17 @@ export function FlowChatWidget({
             </View>
           )}
         </KeyboardAvoidingView>
+
+        {lightboxItem ? (
+          <View style={StyleSheet.absoluteFill}>
+            <MediaLightboxOverlay
+              items={[lightboxItem]}
+              index={0}
+              onChangeIndex={() => {}}
+              onClose={() => setLightboxItem(null)}
+            />
+          </View>
+        ) : null}
       </Modal>
     </>
   );
@@ -527,6 +1032,20 @@ const styles = StyleSheet.create({
   headerText: {
     flex: 1,
     gap: 2,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  callBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
   },
   closeBtn: {
     padding: 4,
@@ -589,7 +1108,50 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    gap: 3,
+    gap: 4,
+  },
+  imageThumbWrap: {
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  imageThumb: {
+    width: 200,
+    height: 160,
+    borderRadius: 8,
+  },
+  videoThumbBox: {
+    width: 210,
+    height: 120,
+    borderRadius: 8,
+    backgroundColor: '#1E293B',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+  },
+  videoPlayCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mediaLoadingPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  mediaFallbackBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
   },
   jumpBtn: {
     position: 'absolute',
@@ -615,12 +1177,60 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingTop: 10,
     paddingBottom: 8,
-    gap: 4,
+    gap: 6,
+  },
+  pendingMediaBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    padding: 8,
+  },
+  pendingThumb: {
+    width: 42,
+    height: 42,
+    borderRadius: 6,
+  },
+  pendingVideoBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 6,
+    backgroundColor: '#263238',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pendingMeta: {
+    flex: 1,
+    gap: 2,
+  },
+  progressTrack: {
+    height: 4,
+    width: '100%',
+    backgroundColor: '#e2e8f0',
+    borderRadius: 999,
+    overflow: 'hidden',
+    marginTop: 2,
+  },
+  progressFill: {
+    height: '100%',
+  },
+  retryChip: {
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
   },
   composerRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    gap: 8,
+    gap: 6,
+  },
+  mediaIconBtn: {
+    width: 40,
+    height: 42,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   input: {
     flex: 1,

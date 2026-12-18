@@ -5,6 +5,7 @@ import { Image, KeyboardAvoidingView, Modal, Platform, RefreshControl, StyleShee
 import { normalizeApiError } from '@/api/errorHandler';
 import { Header, Screen } from '@/components/layout';
 import { MotoFixMap } from '@/components/map/MotoFixMap';
+import { shareRescueLocation } from '@/features/bookings/utils/navigationLinks';
 import {
   AppText,
   BookingFlowSkeleton,
@@ -234,6 +235,24 @@ export function CustomerBookingScreen() {
         />
 
         <Card padding="md" style={styles.flowPanel}>
+          {booking.status !== 'COMPLETED' && booking.status !== 'CANCELLED' ? (
+            <View style={{ alignItems: 'flex-end', marginBottom: 8 }}>
+              <Button
+                title="Chia sẻ vị trí"
+                variant="secondary"
+                size="sm"
+                leftIcon={<Feather name="share-2" size={14} color={theme.colors.primaryDark} />}
+                onPress={() => {
+                  void shareRescueLocation({
+                    address: booking.address,
+                    latitude: booking.latitude,
+                    longitude: booking.longitude,
+                  });
+                }}
+              />
+            </View>
+          ) : null}
+
           {isProviderSelectedStatus(booking.status) ? (
             <View style={styles.stack}>
               <View style={styles.panelHeading}>

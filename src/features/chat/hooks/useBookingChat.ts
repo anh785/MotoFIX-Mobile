@@ -7,9 +7,18 @@ import { queryKeys } from '@/api/queryKeys';
 import { useWebSocketStatus } from '@/hooks/useWebSocket';
 import { wsClient } from '@/services/wsClient';
 import { useAuthStore } from '@/stores/authStore';
-import type { ChatHistoryCache, ChatMessageResponse } from '@/types/chat';
+import type {
+  ChatHistoryCache,
+  ChatMessageResponse,
+  SendChatMessagePayload,
+} from '@/types/chat';
 import { resolveActiveRole } from '@/utils/roles';
-import { CHAT_PAGE_SIZE, getBookingMessagesApi, sendBookingMessageApi } from '../api/chatApi';
+import {
+  CHAT_PAGE_SIZE,
+  getBookingChatContactApi,
+  getBookingMessagesApi,
+  sendBookingMessageApi,
+} from '../api/chatApi';
 import { useChatStore, type ChatRole } from '../services/chatStore';
 import { mergeChatMessages } from '../utils/chatMessages';
 
@@ -238,13 +247,29 @@ export function useBookingChat({
   };
 }
 
+export function useBookingChatContact(bookingId?: string, enabled = false) {
+  const user = useAuthStore((s) => s.user);
+  const authStatus = useAuthStore((s) => s.status);
+  const chatRole = toChatRole(resolveActiveRole(user));
+  const isAuthenticated = authStatus === 'authenticated' && Boolean(user?.id) && Boolean(chatRole);
+
+  return useQuery({
+    queryKey: ['bookings', user?.id ?? 'anon', chatRole ?? 'NONE', bookingId ?? 'none', 'chatContact'],
+    queryFn: () => getBookingChatContactApi(bookingId!),
+    enabled: isAuthenticated && Boolean(bookingId) && enabled,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
 export function useSendChatMessage(bookingId?: string) {
   const user = useAuthStore((s) => s.user);
   const chatRole = toChatRole(resolveActiveRole(user));
   const qKey = queryKeys.bookings.messages(user?.id, chatRole, bookingId);
 
-  return useMutation<ChatMessageResponse, unknown, string>({
-    mutationFn: (message: string) => sendBookingMessageApi(bookingId!, message),
+  return useMutation<ChatMessageResponse, unknown, string | SendChatMessagePayload>({
+    mutationFn: (payload: string | SendChatMessagePayload) =>
+      sendBookingMessageApi(bookingId!, payload),
     onSuccess: (created) => {
       if (user?.id && chatRole) {
         useChatStore.getState().markSeenMessageIds(user.id, chatRole, [created.id]);

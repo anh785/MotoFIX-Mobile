@@ -51,9 +51,14 @@ export async function selectBookingOfferApi(
   return response.data;
 }
 
-export async function triggerSearchRoundApi(bookingId: string): Promise<SearchRoundResponse> {
+export async function triggerSearchRoundApi(
+  bookingId: string,
+  expectedRound?: number | null,
+): Promise<SearchRoundResponse> {
+  const body = expectedRound != null ? { expectedRound } : undefined;
   const response = await httpClient.post<SearchRoundResponse>(
     `/bookings/${bookingId}/search-rounds`,
+    body,
   );
   return response.data;
 }

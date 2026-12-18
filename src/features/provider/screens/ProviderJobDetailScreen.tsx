@@ -38,6 +38,10 @@ import {
   useRollbackQuoteMutation,
 } from '@/features/bookings/hooks/useBookingFlow';
 import { FlowChatWidget } from '@/features/chat/components/FlowChatWidget';
+import {
+  canShowProviderDirections,
+  openExternalDirections,
+} from '@/features/bookings/utils/navigationLinks';
 import { useAppTheme } from '@/theme';
 import { isProviderSelectedStatus, type PaymentMethod } from '@/types/booking';
 import {
@@ -310,6 +314,22 @@ export function ProviderJobDetailScreen() {
                 title="Xem trước tuyến đường"
               />
 
+              {canShowProviderDirections(booking.status) ? (
+                <Button
+                  title="Chỉ đường"
+                  variant="secondary"
+                  leftIcon={<Feather name="compass" size={16} color={theme.colors.primaryDark} />}
+                  onPress={() => {
+                    void openExternalDirections(booking.latitude, booking.longitude).then((ok) => {
+                      if (!ok) {
+                        showToast('Không thể mở ứng dụng bản đồ trên thiết bị này.', 'error');
+                      }
+                    });
+                  }}
+                  fullWidth
+                />
+              ) : null}
+
               <Button
                 title="Tôi đang đến"
                 leftIcon={<Feather name="navigation" size={16} color={theme.colors.white} />}
@@ -351,6 +371,22 @@ export function ProviderJobDetailScreen() {
                   void routeQuery.refreshRoute();
                 }}
               />
+
+              {canShowProviderDirections(booking.status) ? (
+                <Button
+                  title="Chỉ đường"
+                  variant="secondary"
+                  leftIcon={<Feather name="compass" size={16} color={theme.colors.primaryDark} />}
+                  onPress={() => {
+                    void openExternalDirections(booking.latitude, booking.longitude).then((ok) => {
+                      if (!ok) {
+                        showToast('Không thể mở ứng dụng bản đồ trên thiết bị này.', 'error');
+                      }
+                    });
+                  }}
+                  fullWidth
+                />
+              ) : null}
 
               <Button
                 title="Đã đến nơi"

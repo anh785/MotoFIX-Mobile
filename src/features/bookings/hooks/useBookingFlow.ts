@@ -156,7 +156,7 @@ export function useTriggerSearchRoundMutation(bookingId?: string) {
   const { userId, activeRole } = useAuthScope();
 
   return useMutation({
-    mutationFn: () => triggerSearchRoundApi(bookingId!),
+    mutationFn: (expectedRound?: number | null) => triggerSearchRoundApi(bookingId!, expectedRound),
     onSuccess: (res) => {
       const updateBooking = (prev: ActiveBooking | null | undefined) => {
         if (!prev) return prev;
@@ -168,6 +168,8 @@ export function useTriggerSearchRoundMutation(bookingId?: string) {
           lastSearchAt: res.lastSearchAt ?? prev.lastSearchAt,
           nextSearchAvailableAt: res.nextSearchAvailableAt ?? prev.nextSearchAvailableAt,
           canSearchAgain: res.canSearchAgain,
+          currentRoundCandidatesCount:
+            res.currentRoundCandidatesCount ?? res.candidatesCount ?? prev.currentRoundCandidatesCount,
         };
       };
       queryClient.setQueryData<ActiveBooking | null>(

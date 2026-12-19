@@ -1,20 +1,22 @@
 appId: com.lequanh3008.MotoFIXMobile
-name: Provider Login & Workspace
+name: Provider Workspace
 ---
-- launchApp
-- assertVisible:
-    id: login-email-input
-- tapOn:
-    id: login-email-input
-- inputText: ${MOTOFIX_TEST_EMAIL}
-- tapOn:
-    id: login-password-input
-- inputText: ${MOTOFIX_TEST_PASSWORD}
-- tapOn:
-    id: login-submit-btn
+- runFlow:
+    file: subflows/login.yaml
+    env:
+      TEST_EMAIL: ${MAESTRO_PROVIDER_EMAIL}
 - extendedWaitUntil:
     visible:
       id: provider-home-screen
-    timeout: 15000
+    timeout: 20000
+- extendedWaitUntil:
+    visible:
+      id: provider-online-switch
+    timeout: 10000
+- tapOn: "Doanh thu"
+- extendedWaitUntil:
+    visible: "Ngày thống kê"
+    timeout: 10000
+- tapOn: "Trang chủ"
 - assertVisible:
-    id: provider-online-switch
+    id: provider-home-screen

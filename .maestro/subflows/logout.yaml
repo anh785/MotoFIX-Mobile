@@ -1,0 +1,27 @@
+appId: com.lequanh3008.MotoFIXMobile
+---
+- runFlow:
+    when:
+      notVisible:
+        id: account-screen
+    commands:
+      - tapOn:
+          text: "^Tài khoản$"
+          retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: account-screen
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: account-logout-btn
+    direction: DOWN
+- tapOn:
+    id: account-logout-btn
+- assertVisible: "Đăng xuất tài khoản"
+- tapOn:
+    text: "^Đăng xuất$"
+- extendedWaitUntil:
+    visible:
+      id: login-email-input
+    timeout: 35000

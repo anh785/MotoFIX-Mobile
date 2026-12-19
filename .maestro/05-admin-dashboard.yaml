@@ -1,19 +1,19 @@
 appId: com.lequanh3008.MotoFIXMobile
-name: Admin Login & Dashboard
+name: Admin Dashboard
 ---
-- launchApp
-- assertVisible:
-    id: login-email-input
-- tapOn:
-    id: login-email-input
-- inputText: ${MOTOFIX_TEST_EMAIL}
-- tapOn:
-    id: login-password-input
-- inputText: ${MOTOFIX_TEST_PASSWORD}
-- tapOn:
-    id: login-submit-btn
+- runFlow:
+    file: subflows/login.yaml
+    env:
+      TEST_EMAIL: ${MAESTRO_ADMIN_EMAIL}
 - extendedWaitUntil:
     visible:
       id: admin-dashboard-screen
-    timeout: 15000
+    timeout: 20000
 - assertVisible: "Tổng quan quản trị"
+- tapOn: "^Xét duyệt$"
+- extendedWaitUntil:
+    visible: "Xét duyệt hồ sơ thợ"
+    timeout: 10000
+- assertNotVisible: "Không thể tải danh sách hồ sơ"
+- assertNotVisible:
+    id: provider-online-switch

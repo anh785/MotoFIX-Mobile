@@ -1,0 +1,29 @@
+appId: com.lequanh3008.MotoFIXMobile
+---
+- launchApp:
+    permissions:
+      all: allow
+- extendedWaitUntil:
+    visible:
+      text: "^(Đăng nhập|Tài khoản)$"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Tài khoản"
+    file: logout.yaml
+- extendedWaitUntil:
+    visible:
+      id: login-email-input
+    timeout: 15000
+- tapOn:
+    id: login-email-input
+- inputText: ${TEST_EMAIL}
+- tapOn:
+    id: login-password-input
+- inputText: ${MAESTRO_TEST_PASSWORD}
+- scrollUntilVisible:
+    element:
+      id: login-submit-btn
+    direction: DOWN
+- tapOn:
+    id: login-submit-btn

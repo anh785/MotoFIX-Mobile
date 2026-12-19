@@ -1,17 +1,41 @@
 appId: com.lequanh3008.MotoFIXMobile
-name: Account Logout Flow
+name: Logout & Role Switch
 ---
-- tapOn: "Tài khoản"
+- runFlow:
+    file: subflows/login.yaml
+    env:
+      TEST_EMAIL: ${MAESTRO_PROVIDER_EMAIL}
 - extendedWaitUntil:
     visible:
-      id: account-screen
-    timeout: 10000
+      id: provider-home-screen
+    timeout: 20000
+- tapOn: "Tài khoản"
 - scrollUntilVisible:
-    element:
-      id: account-logout-btn
+    element: "Sang Khách hàng"
     direction: DOWN
-- tapOn:
-    id: account-logout-btn
+- tapOn: "Sang Khách hàng"
 - extendedWaitUntil:
-    visible: "Đăng xuất"
-    timeout: 5000
+    visible:
+      id: customer-home-screen
+    timeout: 45000
+- assertNotVisible:
+    id: provider-online-switch
+- tapOn: "Tài khoản"
+- scrollUntilVisible:
+    element: "Sang chế độ Thợ"
+    direction: DOWN
+- tapOn: "Sang chế độ Thợ"
+- extendedWaitUntil:
+    visible:
+      id: provider-home-screen
+    timeout: 45000
+- runFlow: subflows/logout.yaml
+- assertVisible:
+    id: login-email-input
+- assertNotVisible:
+    id: provider-home-screen
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: login-email-input
+    timeout: 15000

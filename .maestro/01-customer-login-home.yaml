@@ -1,20 +1,14 @@
 appId: com.lequanh3008.MotoFIXMobile
-name: Customer Login & Home Verification
+name: Customer Login & Home
 ---
-- launchApp
-- assertVisible:
-    id: login-email-input
-- tapOn:
-    id: login-email-input
-- inputText: ${MOTOFIX_TEST_EMAIL}
-- tapOn:
-    id: login-password-input
-- inputText: ${MOTOFIX_TEST_PASSWORD}
-- tapOn:
-    id: login-submit-btn
+- runFlow:
+    file: subflows/login.yaml
+    env:
+      TEST_EMAIL: ${MAESTRO_CUSTOMER_EMAIL}
 - extendedWaitUntil:
     visible:
       id: customer-home-screen
-    timeout: 15000
-- assertVisible:
-    id: customer-home-screen
+    timeout: 20000
+- assertVisible: "Trang chủ"
+- assertNotVisible:
+    id: login-submit-btn

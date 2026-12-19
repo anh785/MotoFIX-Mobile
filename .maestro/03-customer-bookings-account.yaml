@@ -1,17 +1,33 @@
 appId: com.lequanh3008.MotoFIXMobile
-name: Customer Bookings & Account Tabs
+name: Customer Bookings & Account
 ---
+- runFlow:
+    file: subflows/login.yaml
+    env:
+      TEST_EMAIL: ${MAESTRO_CUSTOMER_EMAIL}
+- extendedWaitUntil:
+    visible:
+      id: customer-home-screen
+    timeout: 20000
 - tapOn: "Đơn của tôi"
 - extendedWaitUntil:
     visible:
       id: customer-bookings-screen
     timeout: 10000
 - assertVisible: "Đang xử lý"
+- tapOn: "Lịch sử"
 - assertVisible: "Lịch sử"
+- assertNotVisible: "Không thể tải lịch sử đơn cứu hộ"
 - tapOn: "Tài khoản"
 - extendedWaitUntil:
     visible:
       id: account-screen
     timeout: 10000
-- assertVisible: "Hồ sơ cá nhân"
+- scrollUntilVisible:
+    element: "Thông tin cá nhân"
+    direction: DOWN
+- assertVisible: "Thông tin cá nhân"
+- scrollUntilVisible:
+    element: "Xe của tôi"
+    direction: DOWN
 - assertVisible: "Xe của tôi"

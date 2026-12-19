@@ -47,6 +47,7 @@ export function ProviderOnlineSwitch({
 
   return (
     <Pressable
+      testID="provider-online-switch"
       onPress={() => onToggle(!isOnline)}
       disabled={disabled || isBusy}
       accessibilityRole="switch"

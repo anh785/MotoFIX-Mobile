@@ -1,0 +1,17 @@
+appId: com.lequanh3008.MotoFIXMobile
+name: Account Logout Flow
+---
+- tapOn: "Tài khoản"
+- extendedWaitUntil:
+    visible:
+      id: account-screen
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: account-logout-btn
+    direction: DOWN
+- tapOn:
+    id: account-logout-btn
+- extendedWaitUntil:
+    visible: "Đăng xuất"
+    timeout: 5000

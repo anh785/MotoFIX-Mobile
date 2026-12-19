@@ -250,7 +250,7 @@ export function CustomerBookingsScreen() {
         ),
       }}
     >
-      <View style={styles.container}>
+      <View testID="customer-bookings-screen" style={styles.container}>
         <View style={styles.pageHead}>
           <AppText variant="h1" weight={theme.fontWeights.extrabold}>
             Đơn của tôi

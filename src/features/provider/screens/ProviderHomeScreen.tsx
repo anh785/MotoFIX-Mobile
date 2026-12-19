@@ -204,7 +204,7 @@ export function ProviderHomeScreen() {
         ),
       }}
     >
-      <View style={styles.container}>
+      <View testID="provider-home-screen" style={styles.container}>
         <View style={styles.pageHead}>
           <AppText variant="h1">Yêu cầu cứu hộ</AppText>
           <AppText variant="body" tone="subtext">

@@ -37,6 +37,8 @@ yarn-error.*
 
 # local phase reports
 /report/
+/coverage/
+.maestro/*.local*
 
 # typescript
 *.tsbuildinfo

@@ -21,7 +21,14 @@ export interface HttpAuthHooks {
   onSessionInvalidated?: () => void;
 }
 
-const CSRF_PROTECTED_AUTH_PATHS = ['/auth/login', '/auth/refresh', '/auth/logout'];
+const CSRF_PROTECTED_AUTH_PATHS = [
+  '/auth/login',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/google',
+  '/auth/google/complete',
+  '/auth/google/link',
+];
 
 function requiresCsrfHeader(url?: string): boolean {
   if (!url) return false;
@@ -34,9 +41,15 @@ function isAuthLifecycleEndpoint(url?: string): boolean {
     url.endsWith('/mobile/auth/login') ||
     url.endsWith('/mobile/auth/refresh') ||
     url.endsWith('/mobile/auth/logout') ||
+    url.endsWith('/mobile/auth/google') ||
+    url.endsWith('/mobile/auth/google/complete') ||
+    url.endsWith('/mobile/auth/google/link') ||
     url.endsWith('/auth/login') ||
     url.endsWith('/auth/refresh') ||
     url.endsWith('/auth/logout') ||
+    url.endsWith('/auth/google') ||
+    url.endsWith('/auth/google/complete') ||
+    url.endsWith('/auth/google/link') ||
     url.endsWith('/auth/register') ||
     url.endsWith('/auth/forgot-password') ||
     url.endsWith('/auth/reset-password-with-token')

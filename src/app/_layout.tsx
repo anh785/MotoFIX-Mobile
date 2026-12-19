@@ -9,9 +9,12 @@ import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { registerOfflineDetector } from '@/api/errorHandler';
 import { queryClient, subscribeAppStateFocus } from '@/api/queryClient';
-import { ToastProvider } from '@/components/ui';
+import { OfflineBanner, ToastProvider } from '@/components/ui';
 import { bootstrapSession } from '@/features/auth/services/sessionManager';
 import { usePushNotifications } from '@/features/notifications/hooks/usePushNotifications';
+import { wsClient } from '@/services/wsClient';
+import { useAuthStore } from '@/stores/authStore';
+import { useNetworkStore } from '@/stores/networkStore';
 import { MotoFixThemeProvider } from '@/theme';
 
 function PushNotificationBridge() {
@@ -30,8 +33,16 @@ export default function RootLayout() {
       // Use isConnected (not isInternetReachable) so local/dev LAN or Emulator Wi-Fi
       // without Google connectivity-check ping never falsely pauses TanStack Query mutations.
       const online = state.isConnected !== false;
+      const wasOfflineNow = isDeviceOffline;
       isDeviceOffline = !online;
       onlineManager.setOnline(online);
+      useNetworkStore.getState().setOnline(online);
+      if (online && wasOfflineNow) {
+        void queryClient.invalidateQueries({ refetchType: 'active' });
+        if (useAuthStore.getState().status === 'authenticated') {
+          wsClient.connect();
+        }
+      }
     });
 
     const unsubscribeFocus = subscribeAppStateFocus();
@@ -52,6 +63,7 @@ export default function RootLayout() {
         <MotoFixThemeProvider initialTheme="customer">
           <ToastProvider>
             <PushNotificationBridge />
+            <OfflineBanner />
             <StatusBar style="dark" />
             <Stack
               screenOptions={{

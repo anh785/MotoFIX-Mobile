@@ -109,6 +109,7 @@ export default function RegisterScreen() {
             name="fullName"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                testID="register-fullname-input"
                 label="Họ và tên"
                 placeholder="Nguyễn Văn A"
                 required
@@ -130,6 +131,7 @@ export default function RegisterScreen() {
             name="email"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                testID="register-email-input"
                 inputRef={emailRef}
                 label="Email"
                 placeholder="name@example.com"
@@ -154,6 +156,7 @@ export default function RegisterScreen() {
             name="phone"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                testID="register-phone-input"
                 inputRef={phoneRef}
                 label="Số điện thoại"
                 placeholder="0901234567"
@@ -177,6 +180,7 @@ export default function RegisterScreen() {
             name="password"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                testID="register-password-input"
                 inputRef={passwordRef}
                 label="Mật khẩu"
                 placeholder="Tối thiểu 8 ký tự"
@@ -201,6 +205,7 @@ export default function RegisterScreen() {
             name="confirmPassword"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                testID="register-confirm-password-input"
                 inputRef={confirmPasswordRef}
                 label="Xác nhận mật khẩu"
                 placeholder="Nhập lại mật khẩu"
@@ -221,6 +226,7 @@ export default function RegisterScreen() {
           />
 
           <Button
+            testID="register-submit-btn"
             title={isSubmitting ? 'Đang đăng ký...' : 'Đăng ký tài khoản'}
             size="lg"
             fullWidth

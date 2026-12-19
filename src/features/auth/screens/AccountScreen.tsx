@@ -33,13 +33,15 @@ interface MenuRowProps {
   description: string;
   onPress: () => void;
   danger?: boolean;
+  testID?: string;
 }
 
-function MenuRow({ icon, title, description, onPress, danger = false }: MenuRowProps) {
+function MenuRow({ icon, title, description, onPress, danger = false, testID }: MenuRowProps) {
   const { theme } = useAppTheme();
 
   return (
     <Pressable
+      testID={testID}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={title}
@@ -174,7 +176,7 @@ export function AccountScreen({ inTabBar = false }: AccountScreenProps = {}) {
       scrollRef={scrollRef}
       header={<Header showBrand brandTheme={themeName} subtitle={workspaceSubtitle} />}
     >
-      <View style={styles.container}>
+      <View testID="account-screen" style={styles.container}>
         <View style={styles.pageHead}>
           <AppText variant="h1">Tài khoản</AppText>
           <AppText variant="body" tone="subtext">
@@ -375,6 +377,7 @@ export function AccountScreen({ inTabBar = false }: AccountScreenProps = {}) {
 
           <Divider />
           <MenuRow
+            testID="account-logout-btn"
             icon="log-out"
             title="Đăng xuất"
             description="Kết thúc phiên đăng nhập trên thiết bị này"

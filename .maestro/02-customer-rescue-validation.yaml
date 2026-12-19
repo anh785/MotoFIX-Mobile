@@ -1,0 +1,11 @@
+appId: com.lequanh3008.MotoFIXMobile
+name: Customer Rescue Request Flow Validation
+---
+- assertVisible:
+    id: customer-home-screen
+- tapOn:
+    id: customer-start-rescue-btn
+- extendedWaitUntil:
+    visible: "Xác định vị trí cứu hộ"
+    timeout: 10000
+- assertVisible: "Xác nhận vị trí"

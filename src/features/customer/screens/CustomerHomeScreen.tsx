@@ -153,7 +153,7 @@ export function CustomerHomeScreen() {
         ),
       }}
     >
-      <View style={styles.container}>
+      <View testID="customer-home-screen" style={styles.container}>
         {/* Hero Greeting Card (matches FE .greeting) */}
         <Card padding="sm" style={styles.greetingCard}>
           <View style={styles.greetingRow}>
@@ -239,6 +239,7 @@ export function CustomerHomeScreen() {
           </View>
         ) : (
           <Button
+            testID="customer-start-rescue-btn"
             title="Yêu cầu cứu hộ"
             size="lg"
             fullWidth

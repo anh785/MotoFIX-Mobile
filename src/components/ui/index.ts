@@ -10,6 +10,7 @@ export * from './ErrorState';
 export * from './Input';
 export * from './LoadingIndicator';
 export * from './LoadingScreen';
+export * from './OfflineBanner';
 export * from './Skeleton';
 export * from './StatusBadge';
 export * from './Toast';

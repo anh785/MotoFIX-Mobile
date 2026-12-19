@@ -1,0 +1,20 @@
+appId: com.lequanh3008.MotoFIXMobile
+name: Provider Login & Workspace
+---
+- launchApp
+- assertVisible:
+    id: login-email-input
+- tapOn:
+    id: login-email-input
+- inputText: ${MOTOFIX_TEST_EMAIL}
+- tapOn:
+    id: login-password-input
+- inputText: ${MOTOFIX_TEST_PASSWORD}
+- tapOn:
+    id: login-submit-btn
+- extendedWaitUntil:
+    visible:
+      id: provider-home-screen
+    timeout: 15000
+- assertVisible:
+    id: provider-online-switch

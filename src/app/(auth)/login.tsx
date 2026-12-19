@@ -267,6 +267,7 @@ export default function LoginScreen() {
               name="fullName"
               render={({ field: { onChange, onBlur, value } }) => (
                 <Input
+                  testID="google-register-fullname-input"
                   label="Họ và tên"
                   placeholder="Nguyễn Văn A"
                   required
@@ -288,6 +289,7 @@ export default function LoginScreen() {
               name="phone"
               render={({ field: { onChange, onBlur, value } }) => (
                 <Input
+                  testID="google-register-phone-input"
                   inputRef={googlePhoneRef}
                   label="Số điện thoại"
                   placeholder="0901234567"
@@ -308,6 +310,7 @@ export default function LoginScreen() {
             />
 
             <Button
+              testID="google-register-submit-btn"
               title={busy ? 'Đang tạo tài khoản...' : 'Hoàn tất đăng ký'}
               size="lg"
               fullWidth
@@ -398,6 +401,7 @@ export default function LoginScreen() {
               name="password"
               render={({ field: { onChange, onBlur, value } }) => (
                 <Input
+                  testID="google-link-password-input"
                   label="Mật khẩu hiện tại"
                   placeholder="Nhập mật khẩu MotoFix hiện tại"
                   required
@@ -417,6 +421,7 @@ export default function LoginScreen() {
             />
 
             <Button
+              testID="google-link-submit-btn"
               title={busy ? 'Đang xác thực...' : 'Xác nhận liên kết & Đăng nhập'}
               size="lg"
               fullWidth
@@ -469,6 +474,7 @@ export default function LoginScreen() {
             name="email"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                testID="login-email-input"
                 label="Email"
                 placeholder="name@example.com"
                 required
@@ -493,6 +499,7 @@ export default function LoginScreen() {
             name="password"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
+                testID="login-password-input"
                 inputRef={passwordRef}
                 label="Mật khẩu"
                 placeholder="Nhập mật khẩu"
@@ -524,6 +531,7 @@ export default function LoginScreen() {
           </View>
 
           <Button
+            testID="login-submit-btn"
             title={isSubmitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
             size="lg"
             fullWidth
@@ -544,6 +552,7 @@ export default function LoginScreen() {
         </View>
 
         <Button
+          testID="login-google-btn"
           title={googleLoading ? 'Đang xác thực Google...' : 'Tiếp tục với Google'}
           variant="secondary"
           size="lg"

@@ -1,0 +1,17 @@
+appId: com.lequanh3008.MotoFIXMobile
+name: Customer Bookings & Account Tabs
+---
+- tapOn: "Đơn của tôi"
+- extendedWaitUntil:
+    visible:
+      id: customer-bookings-screen
+    timeout: 10000
+- assertVisible: "Đang xử lý"
+- assertVisible: "Lịch sử"
+- tapOn: "Tài khoản"
+- extendedWaitUntil:
+    visible:
+      id: account-screen
+    timeout: 10000
+- assertVisible: "Hồ sơ cá nhân"
+- assertVisible: "Xe của tôi"

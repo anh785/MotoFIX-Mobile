@@ -73,7 +73,7 @@ export function AdminDashboardScreen() {
         ),
       }}
     >
-      <View style={styles.container}>
+      <View testID="admin-dashboard-screen" style={styles.container}>
         <View style={styles.pageHead}>
           <AppText variant="h1">Tổng quan quản trị</AppText>
           <AppText variant="body" tone="subtext">

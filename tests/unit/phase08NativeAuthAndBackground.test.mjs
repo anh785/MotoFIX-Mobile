@@ -9,11 +9,27 @@ import {
 } from '../../src/features/notifications/services/pushNotificationPure.ts';
 import {
   resolveProviderGpsMode,
+  isProviderGpsStale,
   selectBestLocationSample,
   shouldUploadBackgroundSample,
 } from '../../src/features/provider/services/providerBackgroundLocationPure.ts';
 
 describe('Phase 08 Provider Background GPS, Native Push & Google Auth (Mobile)', () => {
+  it('accepts a real stationary fix at 200 m and the inclusive five-minute age limit', () => {
+    const now = 1_800_000_000_000;
+    const point = { latitude: 10.772, longitude: 106.702, heading: null, speed: 0 };
+    const boundary = { ...point, accuracy: 200, timestamp: now - 300_000 };
+    assert.equal(isProviderGpsStale(boundary.timestamp, now), false);
+    assert.equal(isProviderGpsStale(boundary.timestamp - 1, now), true);
+    assert.equal(selectBestLocationSample([boundary], now), boundary);
+    assert.equal(selectBestLocationSample([{ ...boundary, accuracy: 199 }], now)?.accuracy, 199);
+    assert.equal(selectBestLocationSample([{ ...boundary, accuracy: 200.01 }], now), null);
+    assert.equal(selectBestLocationSample([{ ...boundary, accuracy: null }], now), null);
+    const previous = { ...point, uploadedAtMs: now - 30_000, recordedAtMs: now - 30_000 };
+    assert.equal(shouldUploadBackgroundSample({ ...boundary, timestamp: now }, previous, 'IDLE_ONLINE', now), true);
+    assert.equal(shouldUploadBackgroundSample({ ...boundary, timestamp: previous.recordedAtMs },
+      previous, 'IDLE_ONLINE', now), false);
+  });
   it('resolves provider GPS mode accurately across roles, approval, online, and booking status', () => {
     assert.equal(
       resolveProviderGpsMode({
@@ -100,7 +116,7 @@ describe('Phase 08 Provider Background GPS, Native Push & Google Auth (Mobile)',
     assert.equal(
       shouldUploadBackgroundSample(
         best,
-        { latitude: 10.772, longitude: 106.702, uploadedAtMs: now - 5_000 },
+        { latitude: 10.772, longitude: 106.702, uploadedAtMs: now - 5_000, recordedAtMs: now - 12_000 },
         'IDLE_ONLINE',
         now,
       ),
@@ -110,7 +126,7 @@ describe('Phase 08 Provider Background GPS, Native Push & Google Auth (Mobile)',
     assert.equal(
       shouldUploadBackgroundSample(
         best,
-        { latitude: 10.772, longitude: 106.702, uploadedAtMs: now - 15_000 },
+        { latitude: 10.772, longitude: 106.702, uploadedAtMs: now - 15_000, recordedAtMs: now - 20_000 },
         'EN_ROUTE',
         now,
       ),

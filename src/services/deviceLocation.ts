@@ -16,6 +16,8 @@ export interface DeviceLocationSuccess {
   latitude: number;
   longitude: number;
   accuracyM: number | null;
+  recordedAtMs?: number;
+  reportedAccuracyM?: number | null;
   source: DeviceLocationSource;
 }
 
@@ -143,6 +145,10 @@ function normalizePosition(
     latitude: lat,
     longitude: lng,
     accuracyM: acc,
+    ...(pos.timestamp != null && Number.isFinite(pos.timestamp) ? {
+      recordedAtMs: pos.timestamp,
+      reportedAccuracyM: pos.coords.accuracy ?? null,
+    } : {}),
     source,
   };
 }

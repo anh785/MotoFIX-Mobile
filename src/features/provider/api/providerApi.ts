@@ -56,8 +56,9 @@ export async function toggleProviderActiveApi(isActive: boolean): Promise<Provid
 
 export async function updateProviderLocationApi(
   payload: UpdateProviderLocationRequest,
+  signal?: AbortSignal,
 ): Promise<ProviderLocationResponse> {
-  const response = await httpClient.put<ProviderLocationResponse>('/providers/me/location', payload);
+  const response = await httpClient.put<ProviderLocationResponse>('/providers/me/location', payload, { signal });
   return response.data;
 }
 

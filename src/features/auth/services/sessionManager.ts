@@ -2,7 +2,6 @@ import { ApiError, normalizeApiError } from '@/api/errorHandler';
 import { registerHttpAuthHooks, type RefreshTokenHandler } from '@/api/httpClient';
 import { clearPrivateQueryCache } from '@/api/queryClient';
 import { env } from '@/config/env';
-import { getActiveBookingApi } from '@/features/bookings/api/bookingApi';
 import { useRescueDraftStore } from '@/features/bookings/stores/rescueDraftStore';
 import { useChatStore } from '@/features/chat/services/chatStore';
 import {
@@ -10,8 +9,10 @@ import {
   getCurrentRegisteredPushToken,
 } from '@/features/notifications/services/pushNotificationService';
 import { useNotificationStore } from '@/features/notifications/store/notificationStore';
-import { toggleProviderActiveApi } from '@/features/provider/api/providerApi';
-import { stopBackgroundLocationTask } from '@/features/provider/services/providerBackgroundLocation';
+import {
+  registerBackgroundAuthRecovery,
+  stopBackgroundLocationTask,
+} from '@/features/provider/services/providerBackgroundLocation';
 import { providerLocationService } from '@/features/provider/services/providerLocationService';
 import { wsClient } from '@/services/wsClient';
 import { useAuthStore } from '@/stores/authStore';
@@ -92,6 +93,9 @@ async function executeRefreshCall(startEpoch: number): Promise<RefreshOutcome> {
 
       await setStoredRefreshToken(response.refreshToken);
       await syncBackgroundAuth(response.accessToken, response.user);
+      if (useAuthStore.getState().sessionEpoch !== startEpoch) {
+        return { ok: false, reason: 'STALE_EPOCH' };
+      }
       useAuthStore.getState().setSession(response.accessToken, response.user);
       wsClient.refreshAuthIfNeeded();
       return { ok: true, token: response.accessToken };
@@ -158,30 +162,6 @@ function resetTransientFeatureState(): void {
   useListViewStateStore.getState().resetListViewStates();
 }
 
-const TERMINAL_OR_SEARCH_STATUSES = new Set(['COMPLETED', 'CANCELLED', 'SEARCHING']);
-
-async function ensureProviderOfflineBeforeExit(): Promise<void> {
-  const user = useAuthStore.getState().user;
-  if (resolveActiveRole(user) !== 'PROVIDER') return;
-
-  try {
-    const activeBooking = await getActiveBookingApi();
-    if (activeBooking && !TERMINAL_OR_SEARCH_STATUSES.has(activeBooking.status)) {
-      // Active booking exists: leave provider online so Backend 409 guard handles cleanly
-      return;
-    }
-  } catch {
-    // Best-effort check; still attempt turning offline below
-  }
-
-  providerLocationService.stopTracking();
-  try {
-    await toggleProviderActiveApi(false);
-  } catch {
-    // Best-effort: Backend auth/role endpoints also enforce offline on exit
-  }
-}
-
 // Wire Phase 02 auth hooks into centralized Axios httpClient and Phase 03 WS client
 registerHttpAuthHooks({
   refreshToken: refreshSessionDetailed,
@@ -195,6 +175,7 @@ registerHttpAuthHooks({
 });
 
 wsClient.registerAuthRecovery(refreshSessionSingleFlight);
+registerBackgroundAuthRecovery(refreshSessionDetailed);
 
 /**
  * Restores authenticated session on cold app start using SecureStore refresh token.
@@ -301,7 +282,6 @@ export async function performGoogleLinkAccount(
 }
 
 export async function performLogout(): Promise<void> {
-  await ensureProviderOfflineBeforeExit();
   const refreshToken = await getStoredRefreshToken();
   const expoPushToken = getCurrentRegisteredPushToken();
 
@@ -318,15 +298,18 @@ export async function performLogout(): Promise<void> {
     }
   }
 
+  useAuthStore.getState().clearSession();
+  providerLocationService.stopTracking();
+  await stopBackgroundLocationTask();
+  await inFlightRefresh;
+  await clearBackgroundAuthContext();
   clearCachedPushToken();
 
   await wsClient.disconnect(true);
   await clearStoredRefreshToken();
-  await clearBackgroundAuthContext();
   await signOutGoogleNative();
   clearPrivateQueryCache();
   resetTransientFeatureState();
-  useAuthStore.getState().clearSession();
 }
 
 export async function performChangePassword(payload: ChangePasswordRequest): Promise<string> {
@@ -347,10 +330,6 @@ export async function performSwitchRole(targetRole: SwitchableRole): Promise<Swi
       kind: 'VALIDATION',
       message: 'Chỉ hỗ trợ chuyển đổi giữa vai trò Khách hàng và Thợ sửa xe.',
     });
-  }
-
-  if (targetRole === 'CUSTOMER') {
-    await ensureProviderOfflineBeforeExit();
   }
 
   const response = await switchRoleApi({ targetRole });

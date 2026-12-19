@@ -448,7 +448,7 @@ export function ProviderHomeScreen() {
                   ]}
                 >
                   <AppText variant="caption" style={{ color: theme.colors.warningText }}>
-                    Tín hiệu GPS đã quá 2 phút chưa được làm mới. Hãy bấm “Cập nhật GPS ngay” để tiếp tục nhận đơn gần bạn.
+                    GPS đã quá 5 phút chưa có mẫu hợp lệ. Hệ thống sẽ tạm ngừng gửi đơn mới tới khi GPS được cập nhật.
                   </AppText>
                 </View>
               ) : null}
@@ -703,7 +703,7 @@ export function ProviderHomeScreen() {
                   color={isOnline && !gpsState.isStale ? theme.colors.success : theme.colors.subtext}
                 />
                 <AppText variant="caption" style={styles.flex1}>
-                  GPS được làm mới trong 2 phút gần nhất (sai số ≤ 200 m)
+                  Vị trí GPS hợp lệ trong 5 phút với sai số ≤ 200 m.
                 </AppText>
               </View>
             </Card>

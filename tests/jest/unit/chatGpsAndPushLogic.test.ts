@@ -159,7 +159,7 @@ describe('Chat, Search Rounds, Background GPS & Push Pure Logic (Jest Unit — A
     expect(
       shouldUploadBackgroundSample(
         picked!,
-        { latitude: 10.78, longitude: 106.71, uploadedAtMs: now - 15_000 },
+        { latitude: 10.78, longitude: 106.71, uploadedAtMs: now - 15_000, recordedAtMs: now - 20_000 },
         'EN_ROUTE',
         now,
       ),

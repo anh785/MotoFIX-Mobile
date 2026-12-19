@@ -1,4 +1,6 @@
 export type ProviderGpsMode = 'OFF' | 'IDLE_ONLINE' | 'EN_ROUTE';
+export const PROVIDER_GPS_MAX_AGE_MS = 300_000;
+export const PROVIDER_GPS_MAX_ACCURACY_M = 200;
 
 export interface BackgroundGpsProfile {
   mode: Exclude<ProviderGpsMode, 'OFF'>;
@@ -17,20 +19,20 @@ export const BACKGROUND_GPS_PROFILES: Record<
   IDLE_ONLINE: {
     mode: 'IDLE_ONLINE',
     timeIntervalMs: 30_000,
-    distanceIntervalM: 25,
+    distanceIntervalM: 0,
     minUploadIntervalMs: 20_000,
     minMoveDistanceM: 15,
-    maxAccuracyM: 200,
-    maxAgeMs: 300_000,
+    maxAccuracyM: PROVIDER_GPS_MAX_ACCURACY_M,
+    maxAgeMs: PROVIDER_GPS_MAX_AGE_MS,
   },
   EN_ROUTE: {
     mode: 'EN_ROUTE',
     timeIntervalMs: 15_000,
-    distanceIntervalM: 15,
+    distanceIntervalM: 0,
     minUploadIntervalMs: 8_000,
     minMoveDistanceM: 10,
-    maxAccuracyM: 200,
-    maxAgeMs: 300_000,
+    maxAccuracyM: PROVIDER_GPS_MAX_ACCURACY_M,
+    maxAgeMs: PROVIDER_GPS_MAX_AGE_MS,
   },
 };
 
@@ -81,6 +83,12 @@ export interface UploadedSampleSnapshot {
   latitude: number;
   longitude: number;
   uploadedAtMs: number;
+  recordedAtMs: number;
+}
+
+export function isProviderGpsStale(recordedAtMs: number | null, nowMs = Date.now()): boolean {
+  return recordedAtMs == null || !Number.isFinite(recordedAtMs) ||
+    nowMs - recordedAtMs > PROVIDER_GPS_MAX_AGE_MS;
 }
 
 export function haversineDistanceMeters(
@@ -103,16 +111,17 @@ export function haversineDistanceMeters(
 export function selectBestLocationSample(
   samples: BackgroundLocationSample[],
   nowMs: number = Date.now(),
-  maxAccuracyM: number = 200,
-  maxAgeMs: number = 300_000,
+  maxAccuracyM: number = PROVIDER_GPS_MAX_ACCURACY_M,
+  maxAgeMs: number = PROVIDER_GPS_MAX_AGE_MS,
 ): BackgroundLocationSample | null {
   let best: BackgroundLocationSample | null = null;
   for (const s of samples) {
     if (!Number.isFinite(s.latitude) || !Number.isFinite(s.longitude)) continue;
-    if (s.accuracy != null && (!Number.isFinite(s.accuracy) || s.accuracy > maxAccuracyM)) {
+    if (s.accuracy == null || !Number.isFinite(s.accuracy) || s.accuracy <= 0 || s.accuracy > maxAccuracyM) {
       continue;
     }
-    if (!Number.isFinite(s.timestamp) || nowMs - s.timestamp > maxAgeMs) {
+    if (!Number.isFinite(s.timestamp) || s.timestamp <= 0 ||
+        s.timestamp > nowMs + 60_000 || nowMs - s.timestamp > maxAgeMs) {
       continue;
     }
     if (!best || s.timestamp > best.timestamp) {
@@ -129,6 +138,7 @@ export function shouldUploadBackgroundSample(
   nowMs: number = Date.now(),
 ): boolean {
   if (!lastUploaded) return true;
+  if (sample.timestamp <= lastUploaded.recordedAtMs) return false;
   const profile = BACKGROUND_GPS_PROFILES[mode];
   const elapsedMs = nowMs - lastUploaded.uploadedAtMs;
   if (elapsedMs >= profile.timeIntervalMs) {

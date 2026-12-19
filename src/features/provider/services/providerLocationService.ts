@@ -5,12 +5,13 @@ import { normalizeApiError } from '@/api/errorHandler';
 import { getCurrentDeviceLocation } from '@/services/deviceLocation';
 import { updateProviderLocationApi } from '../api/providerApi';
 import { registerBackgroundSyncListener } from './providerBackgroundLocation';
+import {
+  isProviderGpsStale,
+  PROVIDER_GPS_MAX_ACCURACY_M,
+} from './providerBackgroundLocationPure';
 
 export const PROVIDER_GPS_SYNC_INTERVAL_MS = 30_000;
 export const PROVIDER_GPS_RETRY_DELAY_MS = 12_000;
-export const PROVIDER_GPS_STALE_WARN_MS = 120_000;
-export const PROVIDER_GPS_MAX_AGE_MS = 300_000;
-export const PROVIDER_GPS_MAX_ACCURACY_M = 200;
 
 export interface ProviderLocationState {
   syncing: boolean;
@@ -35,11 +36,6 @@ const INITIAL_STATE: ProviderLocationState = {
   permissionDenied: false,
   canAskAgain: true,
 };
-
-function computeIsStale(lastSyncedAtMs: number | null, nowMs: number = Date.now()): boolean {
-  if (!lastSyncedAtMs) return true;
-  return nowMs - lastSyncedAtMs > PROVIDER_GPS_STALE_WARN_MS;
-}
 
 class ProviderLocationService {
   private state: ProviderLocationState = { ...INITIAL_STATE };
@@ -69,7 +65,7 @@ class ProviderLocationService {
       ...this.state,
       ...patch,
     };
-    next.isStale = computeIsStale(next.lastSyncedAtMs);
+    next.isStale = isProviderGpsStale(next.lastSyncedAtMs);
     this.state = next;
     for (const listener of this.listeners) {
       listener(this.state);
@@ -88,7 +84,7 @@ class ProviderLocationService {
     if (!this.state.tracking) return;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
-      if (this.state.tracking) {
+      if (this.state.tracking && AppState.currentState === 'active') {
         void this.syncNow({ forceFresh: true }).catch(() => {});
       }
     }, PROVIDER_GPS_RETRY_DELAY_MS);
@@ -135,10 +131,12 @@ class ProviderLocationService {
         return { latitude: deviceLoc.latitude, longitude: deviceLoc.longitude };
       }
 
-      const accuracyM = Math.max(
-        1,
-        Math.round((deviceLoc.accuracyM ?? 25) * 10) / 10,
-      );
+      const accuracyM = deviceLoc.reportedAccuracyM;
+      const recordedAtMs = deviceLoc.recordedAtMs;
+      if (accuracyM == null || !Number.isFinite(accuracyM) || accuracyM <= 0 ||
+          accuracyM > PROVIDER_GPS_MAX_ACCURACY_M || !recordedAtMs || isProviderGpsStale(recordedAtMs)) {
+        throw new Error('Cần vị trí GPS mới với sai số không quá 200 m.');
+      }
       const lat = Number(deviceLoc.latitude.toFixed(6));
       const lng = Number(deviceLoc.longitude.toFixed(6));
 
@@ -148,26 +146,25 @@ class ProviderLocationService {
         accuracyM,
       });
 
-      const recordedAt = new Date().toISOString();
-      await updateProviderLocationApi({
+      const saved = await updateProviderLocationApi({
         latitude: lat,
         longitude: lng,
         accuracyM,
         heading: null,
         speedMps: null,
-        recordedAt,
-      });
+        recordedAt: new Date(recordedAtMs).toISOString(),
+      }, controller.signal);
 
       if (myRunId !== this.runId) {
         return { latitude: lat, longitude: lng };
       }
 
-      const nowMs = Date.now();
+      if (saved.stale) throw new Error('Vị trí GPS trên máy chủ đã quá hạn.');
       this.setState({
         syncing: false,
-        lastSyncedAtMs: nowMs,
-        lastCoord: { latitude: lat, longitude: lng },
-        accuracyM,
+        lastSyncedAtMs: Date.parse(saved.recordedAt),
+        lastCoord: { latitude: saved.latitude, longitude: saved.longitude },
+        accuracyM: saved.accuracyM,
         isStale: false,
         errorMessage: null,
         permissionDenied: false,
@@ -206,7 +203,7 @@ class ProviderLocationService {
       this.setState({
         lastCoord: { latitude: coord.latitude, longitude: coord.longitude },
         accuracyM: coord.accuracyM,
-        lastSyncedAtMs: coord.syncedAtMs,
+        lastSyncedAtMs: coord.recordedAtMs,
         isStale: false,
         errorMessage: null,
       });
@@ -215,13 +212,13 @@ class ProviderLocationService {
     void this.syncNow({ forceFresh: false }).catch(() => {});
 
     this.syncTimer = setInterval(() => {
-      if (this.state.tracking) {
+      if (this.state.tracking && AppState.currentState === 'active' && !this.state.syncing) {
         void this.syncNow({ forceFresh: false }).catch(() => {});
       }
     }, PROVIDER_GPS_SYNC_INTERVAL_MS);
 
     this.staleTimer = setInterval(() => {
-      const nextStale = computeIsStale(this.state.lastSyncedAtMs);
+      const nextStale = isProviderGpsStale(this.state.lastSyncedAtMs);
       if (nextStale !== this.state.isStale) {
         this.setState({ isStale: nextStale });
       }
@@ -230,7 +227,7 @@ class ProviderLocationService {
     let wasOnline = true;
     this.netInfoUnsub = NetInfo.addEventListener((netState) => {
       const online = netState.isConnected !== false;
-      if (online && !wasOnline && this.state.tracking) {
+      if (online && !wasOnline && this.state.tracking && AppState.currentState === 'active') {
         const last = this.state.lastSyncedAtMs;
         if (!last || Date.now() - last >= 15_000 || this.state.errorMessage) {
           void this.syncNow({ forceFresh: false }).catch(() => {});
@@ -273,10 +270,7 @@ class ProviderLocationService {
       this.netInfoUnsub = null;
     }
 
-    this.setState({
-      tracking: false,
-      syncing: false,
-    });
+    this.setState(INITIAL_STATE);
   }
 }
 

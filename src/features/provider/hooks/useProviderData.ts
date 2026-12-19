@@ -308,6 +308,9 @@ export function useProviderRealtimeSync(providerProfileId?: string | null) {
 
   const syncAllProviderQueries = useCallback(() => {
     void queryClient.invalidateQueries({
+      queryKey: queryKeys.provider.me(userId, activeRole),
+    });
+    void queryClient.invalidateQueries({
       queryKey: queryKeys.provider.incomingOffers(userId, activeRole),
     });
     void queryClient.invalidateQueries({
@@ -326,9 +329,6 @@ export function useProviderRealtimeSync(providerProfileId?: string | null) {
           showToast('Có yêu cầu cứu hộ mới gần bạn!', 'info');
         } else if (event.eventType === 'PROVIDER_SELECTED') {
           showToast('Khách hàng đã chọn bạn! Hãy vào đơn để bắt đầu di chuyển.', 'success');
-          void queryClient.invalidateQueries({
-            queryKey: queryKeys.provider.me(userId, activeRole),
-          });
         }
         if (event.offerId) {
           void queryClient.invalidateQueries({

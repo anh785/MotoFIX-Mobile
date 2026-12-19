@@ -1,15 +1,9 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
-import {
-  clearBackgroundAuthContext,
-  clearStoredRefreshToken,
-  getBackgroundAuthContext,
-  getStoredRefreshToken,
-  setBackgroundAuthContext,
-  setStoredRefreshToken,
-  type BackgroundAuthContext,
-} from '@/features/auth/services/tokenStorage';
+import type { RefreshTokenHandler } from '@/api/httpClient';
+import { getBackgroundAuthContext, type BackgroundAuthContext } from '@/features/auth/services/tokenStorage';
+import type { ProviderLocationResponse } from '@/types/provider';
 import {
   BACKGROUND_GPS_PROFILES,
   type BackgroundLocationSample,
@@ -23,13 +17,16 @@ export const PROVIDER_BACKGROUND_LOCATION_TASK = 'motofix-provider-background-lo
 
 let activeMode: ProviderGpsMode = 'OFF';
 let lastUploadedSample: UploadedSampleSnapshot | null = null;
-let bgRefreshInFlight: Promise<string | null> | null = null;
+let recoverSession: RefreshTokenHandler | undefined;
+let activeUpload: AbortController | null = null;
+let taskTransition: Promise<unknown> = Promise.resolve();
+let trackingStopped = false;
 
 type ExternalSyncListener = (coord: {
   latitude: number;
   longitude: number;
   accuracyM: number;
-  syncedAtMs: number;
+  recordedAtMs: number;
 }) => void;
 
 let externalSyncListener: ExternalSyncListener | null = null;
@@ -38,139 +35,78 @@ export function registerBackgroundSyncListener(listener: ExternalSyncListener | 
   externalSyncListener = listener;
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function refreshTokenForBackground(ctx: BackgroundAuthContext): Promise<string | null> {
-  if (bgRefreshInFlight) {
-    return bgRefreshInFlight;
-  }
-
-  bgRefreshInFlight = (async () => {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const refreshToken = await getStoredRefreshToken();
-      if (!refreshToken) {
-        return null;
-      }
-
-      try {
-        const res = await fetch(`${ctx.apiBaseUrl}/mobile/auth/refresh`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken }),
-        });
-
-        if (res.status === 409 && attempt === 0) {
-          await delay(300);
-          const latestCtx = await getBackgroundAuthContext();
-          if (latestCtx && latestCtx.accessToken !== ctx.accessToken) {
-            return latestCtx.accessToken;
-          }
-          continue;
-        }
-
-        if (res.status === 401 || res.status === 403 || res.status === 400) {
-          await clearStoredRefreshToken();
-          await clearBackgroundAuthContext();
-          return null;
-        }
-
-        if (!res.ok) {
-          return null;
-        }
-
-        const data = (await res.json()) as {
-          accessToken?: string;
-          refreshToken?: string;
-        };
-        if (!data.accessToken || !data.refreshToken) {
-          return null;
-        }
-
-        await setStoredRefreshToken(data.refreshToken);
-        await setBackgroundAuthContext({
-          ...ctx,
-          accessToken: data.accessToken,
-        });
-        return data.accessToken;
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  })().finally(() => {
-    bgRefreshInFlight = null;
-  });
-
-  return bgRefreshInFlight;
+export function registerBackgroundAuthRecovery(handler: RefreshTokenHandler): void {
+  recoverSession = handler;
 }
 
 async function postProviderLocationFromBackground(
   ctx: BackgroundAuthContext,
   sample: BackgroundLocationSample,
-): Promise<'OK' | 'AUTH_REVOKED' | 'FAILED'> {
-  const accuracyM = Math.max(1, Math.round((sample.accuracy ?? 25) * 10) / 10);
-  const latitude = Number(sample.latitude.toFixed(6));
-  const longitude = Number(sample.longitude.toFixed(6));
+  signal: AbortSignal,
+): Promise<void> {
   const payload = JSON.stringify({
-    latitude,
-    longitude,
-    accuracyM,
-    heading: sample.heading != null && Number.isFinite(sample.heading) ? sample.heading : null,
-    speedMps: sample.speed != null && Number.isFinite(sample.speed) ? sample.speed : null,
-    recordedAt: new Date(sample.timestamp || Date.now()).toISOString(),
+    latitude: Number(sample.latitude.toFixed(6)),
+    longitude: Number(sample.longitude.toFixed(6)),
+    accuracyM: sample.accuracy,
+    heading: sample.heading != null && sample.heading >= 0 && sample.heading <= 360
+      ? sample.heading : null,
+    speedMps: sample.speed != null && Number.isFinite(sample.speed) && sample.speed >= 0
+      ? sample.speed : null,
+    recordedAt: new Date(sample.timestamp).toISOString(),
   });
 
-  const sendWithToken = async (token: string) =>
-    fetch(`${ctx.apiBaseUrl}/providers/me/location`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: payload,
-    });
+  const send = (token: string) => fetch(`${ctx.apiBaseUrl}/providers/me/location`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: payload,
+    signal,
+  });
 
-  try {
-    let response = await sendWithToken(ctx.accessToken);
-    if (response.status === 401) {
-      const nextToken = await refreshTokenForBackground(ctx);
-      if (!nextToken) {
-        return 'AUTH_REVOKED';
+  let response = await send(ctx.accessToken);
+  if (response.status === 401 && !signal.aborted) {
+    const latest = await getBackgroundAuthContext();
+    if (!latest || latest.userId !== ctx.userId || latest.role !== 'PROVIDER') return;
+    if (latest.accessToken === ctx.accessToken) {
+      // Share the foreground refresh. A network error keeps tracking eligible for the next fix.
+      const outcome = await recoverSession?.();
+      if (!outcome?.ok) {
+        if (outcome?.reason === 'AUTH_INVALID' && !signal.aborted) await stopBackgroundLocationTask();
+        return;
       }
-      response = await sendWithToken(nextToken);
     }
-
-    if (response.status === 401 || response.status === 403) {
-      return 'AUTH_REVOKED';
-    }
-    if (!response.ok) {
-      return 'FAILED';
-    }
-
-    const nowMs = Date.now();
-    lastUploadedSample = {
-      latitude,
-      longitude,
-      uploadedAtMs: nowMs,
-    };
-    externalSyncListener?.({
-      latitude,
-      longitude,
-      accuracyM,
-      syncedAtMs: nowMs,
-    });
-    return 'OK';
-  } catch {
-    return 'FAILED';
+    const refreshed = await getBackgroundAuthContext();
+    if (signal.aborted || !refreshed || refreshed.userId !== ctx.userId || refreshed.role !== 'PROVIDER') return;
+    response = await send(refreshed.accessToken);
   }
+
+  if (response.status === 403 && !signal.aborted) {
+    await stopBackgroundLocationTask();
+    return;
+  }
+  if (!response.ok || signal.aborted) return;
+
+  const saved = (await response.json()) as ProviderLocationResponse;
+  if (signal.aborted) return;
+  const recordedAtMs = Date.parse(saved.recordedAt);
+  if (saved.stale || !Number.isFinite(recordedAtMs)) return;
+  lastUploadedSample = {
+    latitude: saved.latitude,
+    longitude: saved.longitude,
+    uploadedAtMs: Date.now(),
+    recordedAtMs,
+  };
+  externalSyncListener?.({
+    latitude: saved.latitude,
+    longitude: saved.longitude,
+    accuracyM: saved.accuracyM,
+    recordedAtMs,
+  });
 }
 
 // Top-level TaskManager definition so headless Android/iOS background launches can handle updates.
 if (Platform.OS !== 'web' && typeof TaskManager.defineTask === 'function') {
   TaskManager.defineTask(PROVIDER_BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
-    if (error || !data) {
+    if (error || !data || trackingStopped) {
       return;
     }
 
@@ -187,11 +123,16 @@ if (Platform.OS !== 'web' && typeof TaskManager.defineTask === 'function') {
       accuracy: loc.coords.accuracy ?? null,
       heading: loc.coords.heading ?? null,
       speed: loc.coords.speed ?? null,
-      timestamp: loc.timestamp ?? Date.now(),
+      timestamp: loc.timestamp,
     }));
 
-    const modeForFilter: Exclude<ProviderGpsMode, 'OFF'> =
-      activeMode === 'EN_ROUTE' ? 'EN_ROUTE' : 'IDLE_ONLINE';
+    const savedOptions = activeMode === 'OFF'
+      ? await TaskManager.getTaskOptionsAsync(PROVIDER_BACKGROUND_LOCATION_TASK).catch(() => null)
+      : null;
+    const modeForFilter = activeMode === 'EN_ROUTE' ||
+      (savedOptions && typeof savedOptions === 'object' && 'timeInterval' in savedOptions &&
+        savedOptions.timeInterval === BACKGROUND_GPS_PROFILES.EN_ROUTE.timeIntervalMs)
+      ? 'EN_ROUTE' : 'IDLE_ONLINE';
     const profile = BACKGROUND_GPS_PROFILES[modeForFilter];
     const best = selectBestLocationSample(
       samples,
@@ -206,10 +147,17 @@ if (Platform.OS !== 'web' && typeof TaskManager.defineTask === 'function') {
       return;
     }
 
-    const outcome = await postProviderLocationFromBackground(ctx, best);
-    if (outcome === 'AUTH_REVOKED') {
-      await clearBackgroundAuthContext();
-      await stopBackgroundLocationTask();
+    if (activeUpload || trackingStopped) return;
+    const controller = new AbortController();
+    activeUpload = controller;
+    const timeout = setTimeout(() => controller.abort(), 25_000);
+    try {
+      await postProviderLocationFromBackground(ctx, best, controller.signal);
+    } catch {
+      // No synthetic fix or queued replay. The next native sample retries after recovery.
+    } finally {
+      clearTimeout(timeout);
+      if (activeUpload === controller) activeUpload = null;
     }
   });
 }
@@ -275,7 +223,15 @@ export async function requestBackgroundLocationPermission(): Promise<BackgroundL
   }
 }
 
-export async function startBackgroundLocationTask(
+export function startBackgroundLocationTask(
+  mode: Exclude<ProviderGpsMode, 'OFF'>,
+): Promise<boolean> {
+  const next = taskTransition.then(() => startLocationUpdates(mode));
+  taskTransition = next;
+  return next;
+}
+
+async function startLocationUpdates(
   mode: Exclude<ProviderGpsMode, 'OFF'>,
 ): Promise<boolean> {
   if (Platform.OS === 'web') {
@@ -292,12 +248,13 @@ export async function startBackgroundLocationTask(
       PROVIDER_BACKGROUND_LOCATION_TASK,
     );
     if (alreadyStarted && activeMode === mode) {
+      trackingStopped = false;
       return true;
     }
 
     const profile = BACKGROUND_GPS_PROFILES[mode];
     await Location.startLocationUpdatesAsync(PROVIDER_BACKGROUND_LOCATION_TASK, {
-      accuracy: mode === 'EN_ROUTE' ? Location.Accuracy.High : Location.Accuracy.Balanced,
+      accuracy: Location.Accuracy.High,
       timeInterval: profile.timeIntervalMs,
       distanceInterval: profile.distanceIntervalM,
       deferredUpdatesInterval: profile.timeIntervalMs,
@@ -319,6 +276,7 @@ export async function startBackgroundLocationTask(
     });
 
     activeMode = mode;
+    trackingStopped = false;
     return true;
   } catch {
     // Graceful no-op if native TaskManager/ForegroundService is unavailable in older APK
@@ -326,7 +284,17 @@ export async function startBackgroundLocationTask(
   }
 }
 
-export async function stopBackgroundLocationTask(): Promise<void> {
+export function stopBackgroundLocationTask(): Promise<void> {
+  trackingStopped = true;
+  activeUpload?.abort();
+  const next = taskTransition.then(stopLocationUpdates);
+  taskTransition = next;
+  return next;
+}
+
+async function stopLocationUpdates(): Promise<void> {
+  trackingStopped = true;
+  activeUpload?.abort();
   activeMode = 'OFF';
   lastUploadedSample = null;
   if (Platform.OS === 'web') {

@@ -45,6 +45,7 @@ jest.mock('expo-location', () => ({
 jest.mock('expo-task-manager', () => ({
   defineTask: jest.fn(),
   isTaskRegisteredAsync: jest.fn(async () => false),
+  getTaskOptionsAsync: jest.fn(async () => null),
 }));
 
 jest.mock('expo-notifications', () => ({

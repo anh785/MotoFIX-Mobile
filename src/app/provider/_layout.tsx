@@ -1,5 +1,6 @@
 import { Stack } from 'expo-router';
 import { useEffect } from 'react';
+import { AppState } from 'react-native';
 import { AuthGuard, RoleGuard } from '@/components/guards';
 import { useActiveBooking, useActiveBookingSync } from '@/features/bookings/hooks/useActiveBooking';
 import { useRealtimeNotifications } from '@/features/notifications/hooks/useRealtimeNotifications';
@@ -37,17 +38,25 @@ function ProviderRuntimeBridge() {
   });
 
   useEffect(() => {
-    if (gpsMode !== 'OFF') {
-      providerLocationService.startTracking();
-      void startBackgroundLocationTask(gpsMode);
-    } else {
+    if (gpsMode === 'OFF') {
       providerLocationService.stopTracking();
       void stopBackgroundLocationTask();
+      return;
     }
+    providerLocationService.startTracking();
+    if (AppState.currentState === 'active') void startBackgroundLocationTask(gpsMode);
+    const restore = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void startBackgroundLocationTask(gpsMode);
+    });
+    return () => restore.remove();
+  }, [gpsMode]);
+
+  useEffect(() => {
     return () => {
       providerLocationService.stopTracking();
+      void stopBackgroundLocationTask();
     };
-  }, [gpsMode]);
+  }, []);
 
   return null;
 }

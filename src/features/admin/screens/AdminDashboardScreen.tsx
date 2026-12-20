@@ -1,8 +1,9 @@
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { RefreshControl, StyleSheet, View } from 'react-native';
+import { Linking, RefreshControl, StyleSheet, View } from 'react-native';
 import { normalizeApiError } from '@/api/errorHandler';
+import { env } from '@/config/env';
 import { Header, Screen, type ScreenScrollRef } from '@/components/layout';
 import {
   AppText,
@@ -13,6 +14,7 @@ import {
   ErrorState,
   LoadingIndicator,
   StatusBadge,
+  useToast,
 } from '@/components/ui';
 import { useCurrentUserProfile } from '@/features/auth/hooks/useCurrentUserProfile';
 import { useAuthStore } from '@/stores/authStore';
@@ -26,6 +28,7 @@ import { usePendingProviders } from '../hooks/useAdminProviders';
 export function AdminDashboardScreen() {
   const { theme } = useAppTheme();
   const router = useRouter();
+  const { showToast } = useToast();
   const scrollRef = useRef<ScreenScrollRef | null>(null);
   const sessionUser = useAuthStore((s) => s.user);
   const { data: meProfile } = useCurrentUserProfile();
@@ -100,6 +103,37 @@ export function AdminDashboardScreen() {
             size="sm"
             onPress={() => router.push('/admin/account')}
             fullWidth
+          />
+        </Card>
+
+        <Card padding="md" style={styles.identityCard}>
+          <View style={styles.kpiRow}>
+            <View style={styles.flex1}>
+              <AppText variant="bodyMedium" weight={theme.fontWeights.semibold}>
+                Quản trị nâng cao trên Web
+              </AppText>
+              <AppText variant="caption" tone="subtext">
+                Phiên bản Web hỗ trợ thống kê chi tiết, biểu đồ đơn cứu hộ, quản lý đơn và người dùng.
+              </AppText>
+            </View>
+            <Feather name="external-link" size={18} color={theme.colors.primary} />
+          </View>
+          <Button
+            testID="admin-open-web-btn"
+            title="Mở trang quản trị Web"
+            variant="secondary"
+            size="sm"
+            fullWidth
+            onPress={() => {
+              const targetUrl = env.webAdminUrl;
+              if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+                showToast('Chưa cấu hình URL trang quản trị Web (EXPO_PUBLIC_WEB_ADMIN_URL).', 'info');
+                return;
+              }
+              void Linking.openURL(targetUrl).catch(() => {
+                showToast('Không thể mở trình duyệt cho trang quản trị Web.', 'error');
+              });
+            }}
           />
         </Card>
 

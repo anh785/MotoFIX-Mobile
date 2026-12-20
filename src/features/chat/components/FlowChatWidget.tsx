@@ -29,6 +29,8 @@ import { AppText, Button, ErrorState, LoadingIndicator, useToast } from '@/compo
 import { MediaLightboxOverlay } from '@/features/media/components/MediaGallery';
 import type { NormalizedMediaItem } from '@/features/media/utils/mediaUtils';
 import { useNotificationStore } from '@/features/notifications/store/notificationStore';
+import { useVoiceCall } from '@/features/voice/context/VoiceCallProvider';
+import { formatCallDuration } from '@/features/voice/utils/voiceCallPure';
 import { useWebSocketStatus } from '@/hooks/useWebSocket';
 import { useAuthStore } from '@/stores/authStore';
 import { useAppTheme } from '@/theme';
@@ -253,6 +255,7 @@ export function FlowChatWidget({
   const insets = useSafeAreaInsets();
   const user = useAuthStore((s) => s.user);
   const wsStatus = useWebSocketStatus();
+  const { voiceEnabled, isStarting: isStartingVoiceCall, startCall } = useVoiceCall();
 
   const canRead = canReadBookingChat(booking);
   const canSend = canSendBookingChat(booking);
@@ -595,6 +598,35 @@ export function FlowChatWidget({
               </AppText>
             </View>
             <View style={styles.headerActions}>
+              {canSend && voiceEnabled ? (
+                <Pressable
+                  testID="chat-voice-call-btn"
+                  disabled={isStartingVoiceCall}
+                  onPress={() => {
+                    void startCall(booking.id);
+                  }}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Gọi thoại trực tiếp với ${resolvedCounterpart}`}
+                  style={[
+                    styles.callBtn,
+                    {
+                      backgroundColor: '#ECFDF5',
+                      borderColor: '#A7F3D0',
+                      opacity: isStartingVoiceCall ? 0.65 : 1,
+                    },
+                  ]}
+                >
+                  <Feather name="phone-call" size={14} color="#047857" />
+                  <AppText
+                    variant="caption"
+                    weight={theme.fontWeights.bold}
+                    style={{ color: '#047857' }}
+                  >
+                    Gọi thoại
+                  </AppText>
+                </Pressable>
+              ) : null}
               {canSend ? (
                 <Pressable
                   onPress={() => {
@@ -714,6 +746,43 @@ export function FlowChatWidget({
                   }
 
                   const msg = item.message;
+                  if (msg.messageType === 'CALL') {
+                    const isMissedOrRejected =
+                      msg.callStatus === 'MISSED' || msg.callStatus === 'REJECTED';
+                    const callDuration =
+                      msg.callDurationSeconds && msg.callDurationSeconds > 0
+                        ? ` · ${formatCallDuration(msg.callDurationSeconds)}`
+                        : '';
+                    return (
+                      <View testID={`chat-call-log-${msg.id}`} style={styles.callLogRow}>
+                        <View
+                          style={[
+                            styles.callLogPill,
+                            isMissedOrRejected && styles.callLogPillMissed,
+                          ]}
+                        >
+                          <Feather
+                            name={isMissedOrRejected ? 'phone-missed' : 'phone-call'}
+                            size={13}
+                            color={isMissedOrRejected ? '#B91C1C' : '#047857'}
+                          />
+                          <AppText
+                            variant="caption"
+                            weight={theme.fontWeights.semibold}
+                            style={{
+                              color: isMissedOrRejected ? '#991B1B' : '#065F46',
+                            }}
+                          >
+                            {msg.message || 'Cuộc gọi thoại'}
+                            {callDuration}
+                          </AppText>
+                          <AppText variant="caption" style={styles.callLogTime}>
+                            {formatChatTime(msg.createdAt)}
+                          </AppText>
+                        </View>
+                      </View>
+                    );
+                  }
                   const isMe = msg.senderId === user?.id;
                   return (
                     <View style={[styles.bubbleRow, isMe ? styles.rowEnd : styles.rowStart]}>
@@ -1109,6 +1178,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     gap: 4,
+  },
+  callLogRow: {
+    alignItems: 'center',
+    marginVertical: 4,
+  },
+  callLogPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  callLogPillMissed: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECACA',
+  },
+  callLogTime: {
+    color: '#64748B',
+    fontSize: 11,
   },
   imageThumbWrap: {
     borderRadius: 8,

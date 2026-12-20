@@ -15,10 +15,12 @@
         "NSLocationWhenInUseUsageDescription": "MotoFix cần quyền vị trí khi sử dụng ứng dụng để xác định điểm cứu hộ và dẫn đường.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "MotoFix cần quyền vị trí chạy nền để tiếp tục cập nhật vị trí thợ cứu hộ khi chuyển sang Google Maps/Apple Maps hoặc khóa màn hình.",
         "NSCameraUsageDescription": "MotoFix cần quyền máy ảnh để chụp ảnh sự cố xe và giấy tờ xác minh.",
+        "NSMicrophoneUsageDescription": "MotoFix cần quyền micro để thực hiện cuộc gọi thoại trực tiếp trong đơn cứu hộ.",
         "NSPhotoLibraryUsageDescription": "MotoFix cần quyền truy cập thư viện ảnh để tải ảnh đại diện, ảnh sự cố xe và tin nhắn.",
         "UIBackgroundModes": [
           "location",
-          "remote-notification"
+          "remote-notification",
+          "audio"
         ]
       }
     },
@@ -37,7 +39,10 @@
         "ACCESS_BACKGROUND_LOCATION",
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_LOCATION",
-        "POST_NOTIFICATIONS"
+        "POST_NOTIFICATIONS",
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS",
+        "BLUETOOTH_CONNECT"
       ]
     },
     "web": {
@@ -60,7 +65,7 @@
         {
           "photosPermission": "MotoFix cần quyền truy cập thư viện ảnh để tải ảnh đại diện và ảnh sự cố xe.",
           "cameraPermission": "MotoFix cần quyền máy ảnh để chụp ảnh sự cố xe và giấy tờ xác minh.",
-          "microphonePermission": false
+          "microphonePermission": "MotoFix cần quyền micro để thực hiện cuộc gọi thoại trực tiếp trong đơn cứu hộ."
         }
       ],
       [
@@ -81,7 +86,20 @@
         }
       ],
       "expo-video",
-      "@rnmapbox/maps"
+      "@rnmapbox/maps",
+      [
+        "@stream-io/video-react-native-sdk",
+        {
+          "ringing": false
+        }
+      ],
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "microphonePermission": "MotoFix cần quyền micro để thực hiện cuộc gọi thoại cứu hộ.",
+          "cameraPermission": "MotoFix cần quyền máy ảnh để chụp ảnh sự cố xe và giấy tờ xác minh."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

@@ -1,4 +1,4 @@
-export type ChatMessageType = 'TEXT' | 'IMAGE' | 'VIDEO';
+export type ChatMessageType = 'TEXT' | 'IMAGE' | 'VIDEO' | 'CALL';
 export type ChatMediaType = 'IMAGE' | 'VIDEO';
 
 export interface ChatMessageResponse {
@@ -14,6 +14,9 @@ export interface ChatMessageResponse {
   mediaMimeType?: string | null;
   mediaSizeBytes?: number | null;
   createdAt: string;
+  callId?: string | null;
+  callStatus?: string | null;
+  callDurationSeconds?: number | null;
 }
 
 export interface ChatContactResponse {

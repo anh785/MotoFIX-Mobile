@@ -12,6 +12,7 @@ import { queryClient, subscribeAppStateFocus } from '@/api/queryClient';
 import { OfflineBanner, ToastProvider } from '@/components/ui';
 import { bootstrapSession } from '@/features/auth/services/sessionManager';
 import { usePushNotifications } from '@/features/notifications/hooks/usePushNotifications';
+import { VoiceCallProvider } from '@/features/voice/context/VoiceCallProvider';
 import { wsClient } from '@/services/wsClient';
 import { useAuthStore } from '@/stores/authStore';
 import { useNetworkStore } from '@/stores/networkStore';
@@ -62,23 +63,25 @@ export default function RootLayout() {
       <QueryClientProvider client={queryClient}>
         <MotoFixThemeProvider initialTheme="customer">
           <ToastProvider>
-            <PushNotificationBridge />
-            <OfflineBanner />
-            <StatusBar style="dark" />
-            <Stack
-              screenOptions={{
-                headerShown: false,
-                animation: 'slide_from_right',
-              }}
-            >
-              <Stack.Screen name="index" />
-              <Stack.Screen name="(auth)" />
-              <Stack.Screen name="customer" />
-              <Stack.Screen name="provider" />
-              <Stack.Screen name="admin" />
-              <Stack.Screen name="forbidden" />
-              <Stack.Screen name="+not-found" />
-            </Stack>
+            <VoiceCallProvider>
+              <PushNotificationBridge />
+              <OfflineBanner />
+              <StatusBar style="dark" />
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  animation: 'slide_from_right',
+                }}
+              >
+                <Stack.Screen name="index" />
+                <Stack.Screen name="(auth)" />
+                <Stack.Screen name="customer" />
+                <Stack.Screen name="provider" />
+                <Stack.Screen name="admin" />
+                <Stack.Screen name="forbidden" />
+                <Stack.Screen name="+not-found" />
+              </Stack>
+            </VoiceCallProvider>
           </ToastProvider>
         </MotoFixThemeProvider>
       </QueryClientProvider>

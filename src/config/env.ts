@@ -12,6 +12,7 @@ export interface AppEnvConfig {
   googleWebClientId: string | null;
   googleIosClientId: string | null;
   googleIosUrlScheme: string | null;
+  webAdminUrl: string | null;
   easProjectId: string;
   validationWarnings: string[];
 }
@@ -124,6 +125,20 @@ function loadEnvConfig(): AppEnvConfig {
   const googleWebClientId = trimOrNull(process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID);
   const googleIosClientId = trimOrNull(process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID);
   const googleIosUrlScheme = trimOrNull(process.env.EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME);
+  const rawWebAdminUrl = trimOrNull(process.env.EXPO_PUBLIC_WEB_ADMIN_URL);
+  let webAdminUrl: string | null = null;
+  if (rawWebAdminUrl) {
+    try {
+      const parsed = new URL(rawWebAdminUrl);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        webAdminUrl = normalizeUrlWithoutTrailingSlash(rawWebAdminUrl);
+      } else {
+        warnings.push('EXPO_PUBLIC_WEB_ADMIN_URL phải sử dụng http:// hoặc https://.');
+      }
+    } catch {
+      warnings.push('EXPO_PUBLIC_WEB_ADMIN_URL không phải URL hợp lệ.');
+    }
+  }
   const easProjectId = '6d52891d-f774-4a76-8a31-f234d62065a2';
 
   return {
@@ -138,6 +153,7 @@ function loadEnvConfig(): AppEnvConfig {
     googleWebClientId,
     googleIosClientId,
     googleIosUrlScheme,
+    webAdminUrl,
     easProjectId,
     validationWarnings: warnings,
   };

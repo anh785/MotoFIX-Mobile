@@ -100,6 +100,17 @@ async function ensureAndroidChannels(): Promise<void> {
       showBadge: true,
       lockscreenVisibility: publicVisibility,
     }),
+    Notifications.setNotificationChannelAsync('voice_calls_v1', {
+      name: 'Cuộc gọi thoại cứu hộ',
+      // AndroidImportance.MAX = 7
+      importance: 7 as Notifications.AndroidImportance,
+      enableVibrate: true,
+      vibrationPattern: [0, 400, 200, 400],
+      enableLights: true,
+      lightColor: '#16A34A',
+      showBadge: true,
+      lockscreenVisibility: publicVisibility,
+    }),
   ]);
 }
 

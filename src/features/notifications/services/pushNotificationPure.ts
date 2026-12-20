@@ -3,9 +3,11 @@ export interface PushNotificationData {
   eventType?: string;
   bookingId?: string;
   offerId?: string;
+  callId?: string;
   status?: string;
   targetRole?: 'CUSTOMER' | 'PROVIDER';
   openChat?: boolean;
+  openCall?: boolean;
 }
 
 const EXPO_TOKEN_REGEX = /^(ExponentPushToken|ExpoPushToken)\[[^\]]+\]$/;
@@ -30,9 +32,11 @@ export function parsePushNotificationData(raw: unknown): PushNotificationData {
     bookingId:
       typeof rec.bookingId === 'string' && rec.bookingId.length > 0 ? rec.bookingId : undefined,
     offerId: typeof rec.offerId === 'string' && rec.offerId.length > 0 ? rec.offerId : undefined,
+    callId: typeof rec.callId === 'string' && rec.callId.length > 0 ? rec.callId : undefined,
     status: typeof rec.status === 'string' && rec.status.length > 0 ? rec.status : undefined,
     targetRole,
     openChat: rec.openChat === true || rec.openChat === 'true',
+    openCall: rec.openCall === true || rec.openCall === 'true',
   };
 }
 

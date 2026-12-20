@@ -122,6 +122,45 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
   isCancelledResponse: jest.fn(() => false),
 }));
 
+jest.mock('@stream-io/video-react-native-sdk', () => ({
+  CallingState: {
+    IDLE: 'idle',
+    RINGING: 'ringing',
+    JOINING: 'joining',
+    JOINED: 'joined',
+    RECONNECTING: 'reconnecting',
+    LEFT: 'left',
+  },
+  StreamVideo: ({ children }: { children: React.ReactNode }) => children,
+  StreamVideoClient: {
+    getOrCreateInstance: jest.fn(() => ({
+      call: jest.fn(() => ({
+        join: jest.fn(async () => {}),
+        leave: jest.fn(async () => {}),
+        camera: { disable: jest.fn(async () => {}) },
+        microphone: {
+          enable: jest.fn(async () => {}),
+          disable: jest.fn(async () => {}),
+          toggle: jest.fn(async () => {}),
+        },
+        state: {
+          callingState$: {
+            subscribe: jest.fn(() => ({ unsubscribe: jest.fn() })),
+          },
+        },
+      })),
+      disconnectUser: jest.fn(async () => {}),
+    })),
+  },
+  callManager: {
+    speaker: {
+      setForceSpeakerphoneOn: jest.fn(),
+    },
+  },
+}));
+
+jest.mock('@stream-io/react-native-webrtc', () => ({}));
+
 jest.mock('@expo/vector-icons', () => {
   const mockReact = require('react');
   const { Text } = require('react-native');

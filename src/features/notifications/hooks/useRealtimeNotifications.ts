@@ -6,12 +6,14 @@ import { CHAT_PAGE_SIZE } from '@/features/chat/api/chatApi';
 import { useChatStore } from '@/features/chat/services/chatStore';
 import { mergeChatMessages } from '@/features/chat/utils/chatMessages';
 import { useProviderProfile } from '@/features/provider/hooks/useProviderData';
+import { useVoiceCall } from '@/features/voice/context/VoiceCallProvider';
 import { useWebSocketSubscription } from '@/hooks/useWebSocket';
 import { wsClient } from '@/services/wsClient';
 import { useAuthStore } from '@/stores/authStore';
 import type { ActiveBooking, BookingSyncEvent } from '@/types/booking';
 import type { ChatHistoryCache, ChatMessageResponse } from '@/types/chat';
 import type { ProviderOfferSyncEvent } from '@/types/provider';
+import type { VoiceCallResponse } from '@/types/voice';
 import { canReadBookingChat } from '@/utils/bookingRules';
 import { resolveActiveRole } from '@/utils/roles';
 import { useNotificationStore, type NotificationRole } from '../store/notificationStore';
@@ -55,6 +57,11 @@ export function useRealtimeNotifications(options?: { booking?: ActiveBooking | n
   const notifRole = toNotifRole(resolveActiveRole(user));
   const isAuthenticated = authStatus === 'authenticated' && Boolean(user?.id) && Boolean(notifRole);
   const { showToast } = useToast();
+  const {
+    handleIncomingEvent: handleIncomingVoiceCall,
+    handleCallAcceptedEvent: handleAcceptedVoiceCall,
+    handleCallEndedEvent: handleEndedVoiceCall,
+  } = useVoiceCall();
 
   const providerProfileQuery = useProviderProfile(isAuthenticated && notifRole === 'PROVIDER');
   const providerProfileId = providerProfileQuery.data?.id ?? null;
@@ -81,6 +88,18 @@ export function useRealtimeNotifications(options?: { booking?: ActiveBooking | n
       try {
         const parsed = JSON.parse(message.body) as BookingSyncEvent;
         if (parsed.bookingId && parsed.bookingId !== targetBookingId) return;
+        if (parsed.eventType === 'VOICE_CALL_RINGING' && parsed.data) {
+          handleIncomingVoiceCall(parsed.data as VoiceCallResponse);
+          return;
+        }
+        if (parsed.eventType === 'VOICE_CALL_ACCEPTED' && parsed.data) {
+          handleAcceptedVoiceCall(parsed.data as VoiceCallResponse);
+          return;
+        }
+        if (parsed.eventType === 'VOICE_CALL_ENDED' && parsed.data) {
+          handleEndedVoiceCall(parsed.data as VoiceCallResponse);
+          return;
+        }
         if (parsed.actorId && parsed.actorId === user.id) return;
 
         const notifId =

@@ -14,7 +14,6 @@ export interface AppEnvConfig {
   healthCheckUrl: string;
   wsUrl: string;
   apiTimeoutMs: number;
-  isRenderHosted: boolean;
   mapboxPublicToken: string | null;
   googleWebClientId: string | null;
   googleIosClientId: string | null;
@@ -72,16 +71,6 @@ function deriveWsUrl(apiOrigin: string, configuredWs: string | null): string {
     return `${apiOrigin.replace(/^http/i, 'ws')}${path}`;
   }
   return `${apiOrigin.replace(/^http/i, 'ws')}/ws`;
-}
-
-export function isRenderHostUrl(urlString: string | null | undefined): boolean {
-  if (!urlString) return false;
-  try {
-    const host = new URL(urlString).hostname.toLowerCase();
-    return host.endsWith('.onrender.com') || host === 'onrender.com';
-  } catch {
-    return urlString.toLowerCase().includes('.onrender.com');
-  }
 }
 
 function loadEnvConfig(): AppEnvConfig {
@@ -176,7 +165,6 @@ function loadEnvConfig(): AppEnvConfig {
     healthCheckUrl,
     wsUrl,
     apiTimeoutMs,
-    isRenderHosted: isRenderHostUrl(apiBaseUrl),
     mapboxPublicToken,
     googleWebClientId,
     googleIosClientId,

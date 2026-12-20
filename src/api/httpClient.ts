@@ -2,7 +2,7 @@ import { create as createAxios, type AxiosRequestConfig, type InternalAxiosReque
 import { env } from '@/config/env';
 import { useAuthStore } from '@/stores/authStore';
 import { resolveActiveRole } from '@/utils/roles';
-import { ApiError, normalizeApiError, notifyApiError } from './errorHandler';
+import { ApiError, normalizeApiError } from './errorHandler';
 
 export interface MobileRequestConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
@@ -206,9 +206,6 @@ httpClient.interceptors.response.use(
     }
 
     const apiError = normalizeApiError(error);
-    if (!apiError.isCanceled && apiError.isServerWakingUp) {
-      notifyApiError(apiError);
-    }
 
     return Promise.reject(apiError);
   },

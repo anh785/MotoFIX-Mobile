@@ -1,12 +1,6 @@
 import { AxiosError, isCancel } from 'axios';
-import { env, isRenderHostUrl } from '@/config/env';
 import type { BackendErrorResponse } from '@/types/auth';
 
-export const SERVER_WAKING_UP_MESSAGE =
-  'Máy chủ Render đang ngủ đông. Vui lòng đợi 2–3 phút để hệ thống khởi động rồi thử lại.';
-const SERVER_WAKING_UP_COOLDOWN_MS = 8_000;
-
-let lastServerWakingUpNotifiedAt = 0;
 let deviceOfflineDetector: (() => boolean) | null = null;
 let toastNotifier: ((message: string, tone: 'error' | 'warning' | 'info') => void) | null = null;
 
@@ -20,16 +14,11 @@ export function registerErrorToastNotifier(
   toastNotifier = notifier;
 }
 
-export function resetErrorNotificationState(): void {
-  lastServerWakingUpNotifiedAt = 0;
-}
-
 export type ApiErrorKind =
   | 'CANCELED'
   | 'OFFLINE'
   | 'NETWORK_UNAVAILABLE'
   | 'TIMEOUT'
-  | 'RENDER_COLD_START'
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'
   | 'VALIDATION'
@@ -51,7 +40,6 @@ export interface ApiErrorInit {
   isNetworkError?: boolean;
   isTimeout?: boolean;
   isCanceled?: boolean;
-  isServerWakingUp?: boolean;
 }
 
 export class ApiError extends Error {
@@ -64,7 +52,6 @@ export class ApiError extends Error {
   readonly isNetworkError: boolean;
   readonly isTimeout: boolean;
   readonly isCanceled: boolean;
-  readonly isServerWakingUp: boolean;
 
   constructor(init: ApiErrorInit) {
     super(init.message);
@@ -78,7 +65,6 @@ export class ApiError extends Error {
     this.isNetworkError = Boolean(init.isNetworkError);
     this.isTimeout = Boolean(init.isTimeout);
     this.isCanceled = Boolean(init.isCanceled);
-    this.isServerWakingUp = Boolean(init.isServerWakingUp);
   }
 }
 
@@ -159,260 +145,199 @@ const KNOWN_SAFE_MESSAGES: Record<string, string> = {
   'Rejection reason must not exceed 500 characters': 'Lý do từ chối không được vượt quá 500 ký tự.',
 };
 
-function isRenderColdStartGatewayStatus(status: number): boolean {
-  return status === 502 || status === 503 || status === 504;
-}
-
-function hasRenderResponseSignals(
-  headers: Record<string, unknown> | undefined,
-  requestUrl: string | undefined,
-): boolean {
-  if (requestUrl && isRenderHostUrl(requestUrl)) {
-    return true;
+  function isGatewayUnavailableStatus(status: number): boolean {
+    return status === 502 || status === 503 || status === 504;
   }
-  if (!headers) {
-    return env.isRenderHosted;
-  }
-  const lowerKeys = Object.keys(headers).map((k) => k.toLowerCase());
-  if (lowerKeys.includes('x-render-origin-server') || lowerKeys.includes('rndr-id')) {
-    return true;
-  }
-  return env.isRenderHosted;
-}
 
-function isTargetRenderRequest(error: AxiosError): boolean {
-  const baseUrl = error.config?.baseURL ?? '';
-  const url = error.config?.url ?? '';
-  const fullUrl = url.startsWith('http://') || url.startsWith('https://') ? url : `${baseUrl}${url}`;
-  const responseHeaders = error.response?.headers as Record<string, unknown> | undefined;
-  return hasRenderResponseSignals(responseHeaders, fullUrl || env.apiBaseUrl);
-}
+  function isDeviceOffline(): boolean {
+    if (deviceOfflineDetector) {
+      try {
+        return deviceOfflineDetector();
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
 
-function isDeviceOffline(): boolean {
-  if (deviceOfflineDetector) {
-    try {
-      return deviceOfflineDetector();
-    } catch {
-      return false;
+  function sanitizeBackendMessage(raw: unknown): string | undefined {
+    if (typeof raw !== 'string') return undefined;
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+
+    const lower = trimmed.toLowerCase();
+    if (
+      lower.includes('internal server error:') ||
+      lower.includes('sqlstate') ||
+      lower.includes('jdbc') ||
+      lower.includes('hibernate') ||
+      lower.includes('exception') ||
+      trimmed.length > 240
+    ) {
+      return undefined;
+    }
+
+    return trimmed;
+  }
+
+  function defaultMessageForStatus(status: number): string {
+    switch (status) {
+      case 400:
+      case 422:
+        return 'Dữ liệu gửi lên không hợp lệ. Vui lòng kiểm tra lại.';
+      case 401:
+        return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
+      case 403:
+        return 'Bạn không có quyền thực hiện thao tác này.';
+      case 404:
+        return 'Không tìm thấy dữ liệu yêu cầu.';
+      case 409:
+        return 'Thao tác xung đột với trạng thái hiện tại.';
+      case 413:
+        return 'Dung lượng tệp tải lên vượt quá giới hạn cho phép.';
+      case 429:
+        return 'Bạn thao tác quá nhiều lần. Vui lòng thử lại sau ít phút.';
+      case 502:
+      case 503:
+      case 504:
+        return 'Máy chủ tạm thời không khả dụng. Vui lòng thử lại sau.';
+      default:
+        if (status >= 500) {
+          return 'Hệ thống đang gặp sự cố. Vui lòng thử lại sau.';
+        }
+        return 'Đã có lỗi xảy ra khi xử lý yêu cầu.';
     }
   }
-  return false;
-}
 
-function sanitizeBackendMessage(raw: unknown): string | undefined {
-  if (typeof raw !== 'string') return undefined;
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-
-  const lower = trimmed.toLowerCase();
-  if (
-    lower.includes('internal server error:') ||
-    lower.includes('sqlstate') ||
-    lower.includes('jdbc') ||
-    lower.includes('hibernate') ||
-    lower.includes('exception') ||
-    trimmed.length > 240
-  ) {
-    return undefined;
+  function classifyClientStatusKind(status: number): ApiErrorKind {
+    switch (status) {
+      case 400:
+      case 422:
+        return 'VALIDATION';
+      case 401:
+        return 'UNAUTHORIZED';
+      case 403:
+        return 'FORBIDDEN';
+      case 409:
+        return 'CONFLICT';
+      case 429:
+        return 'RATE_LIMITED';
+      default:
+        return 'BUSINESS_ERROR';
+    }
   }
 
-  return trimmed;
-}
+  export function normalizeApiError(error: unknown): ApiError {
+    if (error instanceof ApiError) {
+      return error;
+    }
 
-function defaultMessageForStatus(status: number): string {
-  switch (status) {
-    case 400:
-    case 422:
-      return 'Dữ liệu gửi lên không hợp lệ. Vui lòng kiểm tra lại.';
-    case 401:
-      return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
-    case 403:
-      return 'Bạn không có quyền thực hiện thao tác này.';
-    case 404:
-      return 'Không tìm thấy dữ liệu yêu cầu.';
-    case 409:
-      return 'Thao tác xung đột với trạng thái hiện tại.';
-    case 413:
-      return 'Dung lượng tệp tải lên vượt quá giới hạn cho phép.';
-    case 429:
-      return 'Bạn thao tác quá nhiều lần. Vui lòng thử lại sau ít phút.';
-    case 502:
-    case 503:
-    case 504:
-      return 'Máy chủ tạm thời không khả dụng. Vui lòng thử lại sau.';
-    default:
-      if (status >= 500) {
-        return 'Hệ thống đang gặp sự cố. Vui lòng thử lại sau.';
-      }
-      return 'Đã có lỗi xảy ra khi xử lý yêu cầu.';
-  }
-}
+    if (isCancel(error)) {
+      return new ApiError({
+        status: 0,
+        kind: 'CANCELED',
+        message: 'Yêu cầu đã được hủy.',
+        isCanceled: true,
+      });
+    }
 
-function classifyClientStatusKind(status: number): ApiErrorKind {
-  switch (status) {
-    case 400:
-    case 422:
-      return 'VALIDATION';
-    case 401:
-      return 'UNAUTHORIZED';
-    case 403:
-      return 'FORBIDDEN';
-    case 409:
-      return 'CONFLICT';
-    case 429:
-      return 'RATE_LIMITED';
-    default:
-      return 'BUSINESS_ERROR';
-  }
-}
+    if (error instanceof AxiosError) {
+      const offline = isDeviceOffline();
+      const isTimeout =
+        error.code === 'ECONNABORTED' ||
+        error.code === 'ETIMEDOUT' ||
+        error.message.toLowerCase().includes('timeout');
 
-export function normalizeApiError(error: unknown): ApiError {
-  if (error instanceof ApiError) {
-    return error;
-  }
+      if (isTimeout) {
+        if (offline) {
+          return new ApiError({
+            status: 0,
+            kind: 'OFFLINE',
+            message: 'Thiết bị không có kết nối mạng. Vui lòng kiểm tra Wi-Fi hoặc dữ liệu di động.',
+            isOffline: true,
+            isNetworkError: true,
+          });
+        }
 
-  if (isCancel(error)) {
-    return new ApiError({
-      status: 0,
-      kind: 'CANCELED',
-      message: 'Yêu cầu đã được hủy.',
-      isCanceled: true,
-    });
-  }
-
-  if (error instanceof AxiosError) {
-    const offline = isDeviceOffline();
-    const isTimeout =
-      error.code === 'ECONNABORTED' ||
-      error.code === 'ETIMEDOUT' ||
-      error.message.toLowerCase().includes('timeout');
-
-    if (isTimeout) {
-      if (offline) {
         return new ApiError({
           status: 0,
-          kind: 'OFFLINE',
-          message: 'Thiết bị không có kết nối mạng. Vui lòng kiểm tra Wi-Fi hoặc dữ liệu di động.',
-          isOffline: true,
-          isNetworkError: true,
-        });
-      }
-
-      if (isTargetRenderRequest(error)) {
-        return new ApiError({
-          status: 0,
-          kind: 'RENDER_COLD_START',
-          message: SERVER_WAKING_UP_MESSAGE,
+          kind: 'TIMEOUT',
+          message: 'Yêu cầu quá thời gian chờ. Máy chủ không phản hồi kịp, vui lòng thử lại.',
           isTimeout: true,
-          isServerWakingUp: true,
         });
       }
 
-      return new ApiError({
-        status: 0,
-        kind: 'TIMEOUT',
-        message: 'Yêu cầu quá thời gian chờ. Vui lòng thử lại.',
-        isTimeout: true,
-      });
-    }
+      if (!error.response) {
+        if (offline) {
+          return new ApiError({
+            status: 0,
+            kind: 'OFFLINE',
+            message: 'Thiết bị không có kết nối mạng. Vui lòng kiểm tra Wi-Fi hoặc dữ liệu di động.',
+            isOffline: true,
+            isNetworkError: true,
+          });
+        }
 
-    if (!error.response) {
-      if (offline) {
         return new ApiError({
           status: 0,
-          kind: 'OFFLINE',
-          message: 'Thiết bị không có kết nối mạng. Vui lòng kiểm tra Wi-Fi hoặc dữ liệu di động.',
-          isOffline: true,
+          kind: 'NETWORK_UNAVAILABLE',
+          message: 'Không thể kết nối tới máy chủ. Vui lòng kiểm tra đường truyền mạng hoặc địa chỉ máy chủ.',
           isNetworkError: true,
         });
       }
 
-      return new ApiError({
-        status: 0,
-        kind: 'NETWORK_UNAVAILABLE',
-        message: 'Không thể kết nối tới máy chủ. Vui lòng kiểm tra đường truyền mạng hoặc địa chỉ máy chủ.',
-        isNetworkError: true,
-      });
-    }
+      const { status, data, headers } = error.response;
+      const payload = (data && typeof data === 'object' ? data : {}) as BackendErrorResponse;
+      const rawRetryAfter = headers?.['retry-after'];
+      const retryAfter = rawRetryAfter ? Number(rawRetryAfter) : undefined;
 
-    const { status, data, headers } = error.response;
-    const payload = (data && typeof data === 'object' ? data : {}) as BackendErrorResponse;
-    const rawRetryAfter = headers?.['retry-after'];
-    const retryAfter = rawRetryAfter ? Number(rawRetryAfter) : undefined;
-
-    if (status >= 500) {
-      // Distinguish explicit Render cold-start gateway responses (502/503/504 without JSON business payload)
-      // from application 500/503 errors (e.g. Mapbox 503 with JSON error payload) or non-Render hosts.
-      const hasBackendJsonMessage = Boolean(sanitizeBackendMessage(payload.message));
-      const isRenderWake =
-        isRenderColdStartGatewayStatus(status) &&
-        isTargetRenderRequest(error) &&
-        !hasBackendJsonMessage;
-
-      if (isRenderWake) {
+      if (status >= 500) {
+        const safe503Msg = status === 503 ? sanitizeBackendMessage(payload.message) : undefined;
         return new ApiError({
           status,
-          kind: 'RENDER_COLD_START',
-          message: SERVER_WAKING_UP_MESSAGE,
-          isServerWakingUp: true,
+          kind: isGatewayUnavailableStatus(status) ? 'BACKEND_UNAVAILABLE' : 'SERVER_ERROR',
+          message: safe503Msg ?? defaultMessageForStatus(status),
         });
       }
 
-      const safe5xxMsg = sanitizeBackendMessage(payload.message);
+      const safeBackendMsg = sanitizeBackendMessage(payload.message);
+      const mappedMsg =
+        (safeBackendMsg ? KNOWN_SAFE_MESSAGES[safeBackendMsg] : undefined) ??
+        safeBackendMsg ??
+        defaultMessageForStatus(status);
+
       return new ApiError({
         status,
-        kind: isRenderColdStartGatewayStatus(status) ? 'BACKEND_UNAVAILABLE' : 'SERVER_ERROR',
-        message: safe5xxMsg ?? defaultMessageForStatus(status),
+        kind: classifyClientStatusKind(status),
+        message: mappedMsg,
+        bookingId: payload.bookingId,
+        bookingStatus: payload.bookingStatus,
+        retryAfter: Number.isFinite(retryAfter) ? retryAfter : undefined,
       });
     }
 
-    const safeBackendMsg = sanitizeBackendMessage(payload.message);
-    const mappedMsg =
-      (safeBackendMsg ? KNOWN_SAFE_MESSAGES[safeBackendMsg] : undefined) ??
-      safeBackendMsg ??
-      defaultMessageForStatus(status);
+    if (error instanceof Error) {
+      return new ApiError({
+        status: 0,
+        kind: 'UNKNOWN',
+        message: error.message || 'Đã có lỗi xảy ra.',
+      });
+    }
 
-    return new ApiError({
-      status,
-      kind: classifyClientStatusKind(status),
-      message: mappedMsg,
-      bookingId: payload.bookingId,
-      bookingStatus: payload.bookingStatus,
-      retryAfter: Number.isFinite(retryAfter) ? retryAfter : undefined,
-    });
-  }
-
-  if (error instanceof Error) {
     return new ApiError({
       status: 0,
       kind: 'UNKNOWN',
-      message: error.message || 'Đã có lỗi xảy ra.',
+      message: 'Đã có lỗi xảy ra.',
     });
   }
 
-  return new ApiError({
-    status: 0,
-    kind: 'UNKNOWN',
-    message: 'Đã có lỗi xảy ra.',
-  });
-}
-
-export function notifyApiError(error: unknown, fallbackMessage?: string): ApiError {
-  const apiError = normalizeApiError(error);
-  if (apiError.isCanceled) {
-    return apiError;
-  }
-
-  if (apiError.isServerWakingUp) {
-    const now = Date.now();
-    if (now - lastServerWakingUpNotifiedAt >= SERVER_WAKING_UP_COOLDOWN_MS) {
-      lastServerWakingUpNotifiedAt = now;
-      toastNotifier?.(SERVER_WAKING_UP_MESSAGE, 'warning');
+  export function notifyApiError(error: unknown, fallbackMessage?: string): ApiError {
+    const apiError = normalizeApiError(error);
+    if (apiError.isCanceled) {
+      return apiError;
     }
+
+    const message = apiError.message || fallbackMessage || 'Đã có lỗi xảy ra.';
+    toastNotifier?.(message, 'error');
     return apiError;
   }
-
-  const message = apiError.message || fallbackMessage || 'Đã có lỗi xảy ra.';
-  toastNotifier?.(message, 'error');
-  return apiError;
-}

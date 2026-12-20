@@ -224,9 +224,39 @@ describe('Booking, Navigation, Error & Role Logic (Jest Unit — AAA)', () => {
     expect(normalizedConflict.status).toBe(409);
     expect(normalizedConflict.bookingId).toBe('b-1');
 
-    // Arrange timeout, 403, 500, and unknown errors
+    // Arrange timeout, network, 502/503/504, 503 with message, 403, 500, and unknown errors
     const timeoutErr = new AxiosError('timeout', 'ECONNABORTED');
-    expect(normalizeApiError(timeoutErr).kind).toBe('TIMEOUT');
+    const normalizedTimeout = normalizeApiError(timeoutErr);
+    expect(normalizedTimeout.kind).toBe('TIMEOUT');
+    expect(normalizedTimeout.message).not.toMatch(/render|ngủ đông/i);
+
+    const networkErr = new AxiosError('Network Error', 'ERR_NETWORK');
+    const normalizedNetwork = normalizeApiError(networkErr);
+    expect(normalizedNetwork.kind).toBe('NETWORK_UNAVAILABLE');
+    expect(normalizedNetwork.message).not.toMatch(/render|ngủ đông/i);
+
+    for (const status of [502, 503, 504]) {
+      const gwErr = new AxiosError('Bad Gateway', 'ERR_BAD_RESPONSE', undefined, undefined, {
+        status,
+        statusText: 'Bad Gateway',
+        headers: new AxiosHeaders(),
+        config: { headers: new AxiosHeaders() },
+        data: {},
+      });
+      const normalizedGw = normalizeApiError(gwErr);
+      expect(normalizedGw.kind).toBe('BACKEND_UNAVAILABLE');
+      expect(normalizedGw.message).toBe('Máy chủ tạm thời không khả dụng. Vui lòng thử lại sau.');
+      expect(normalizedGw.message).not.toMatch(/render|ngủ đông/i);
+    }
+
+    const safe503 = new AxiosError('Service Unavailable', 'ERR_BAD_RESPONSE', undefined, undefined, {
+      status: 503,
+      statusText: 'Service Unavailable',
+      headers: new AxiosHeaders(),
+      config: { headers: new AxiosHeaders() },
+      data: { message: 'Dịch vụ gọi thoại chưa được cấu hình' },
+    });
+    expect(normalizeApiError(safe503).message).toBe('Dịch vụ gọi thoại chưa được cấu hình');
 
     const forbiddenErr = new AxiosError('Forbidden', 'ERR_BAD_REQUEST', undefined, undefined, {
       status: 403,

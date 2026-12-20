@@ -4,14 +4,13 @@ import { ApiError, normalizeApiError } from './errorHandler';
 
 /**
  * Safe retry policy inherited from MotoFIX-Frontend:
- * - Never retry canceled requests, 4xx client/business errors, or Render cold starts
- *   (cold start requires user wait + manual retry rather than silent hammering).
+ * - Never retry canceled requests, offline errors, or 4xx client/business errors.
  * - Never auto-retry mutations to prevent duplicate side effects.
  */
 export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
   if (failureCount >= 1) return false;
   const normalized = error instanceof ApiError ? error : normalizeApiError(error);
-  if (normalized.isCanceled || normalized.isOffline || normalized.isServerWakingUp) {
+  if (normalized.isCanceled || normalized.isOffline) {
     return false;
   }
   if (normalized.status >= 400 && normalized.status < 500) {

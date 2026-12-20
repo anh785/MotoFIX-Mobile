@@ -25,9 +25,19 @@
     },
     "ios-simulator": {
       "distribution": "internal",
-      "environment": "development",
+      "environment": "production",
       "ios": {
         "simulator": true
+      },
+      "env": {
+        "EXPO_PUBLIC_APP_ENV": "production",
+        "EXPO_PUBLIC_API_BASE_URL": "https://motofix-backend-umiw.onrender.com/api",
+        "EXPO_PUBLIC_WS_URL": "wss://motofix-backend-umiw.onrender.com/ws",
+        "EXPO_PUBLIC_WEB_ADMIN_URL": "https://moto-fix-frontend-azure.vercel.app/admin",
+        "EXPO_PUBLIC_API_TIMEOUT_MS": "15000",
+        "EXPO_PUBLIC_SUPPORT_HOTLINE": "1900 6868",
+        "EXPO_PUBLIC_SUPPORT_EMAIL": "hotro@motofix.vn",
+        "EXPO_PUBLIC_SUPPORT_ADDRESS": "TP. Hồ Chí Minh, Việt Nam"
       }
     },
     "production": {

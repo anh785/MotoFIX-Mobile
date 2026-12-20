@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { AppState } from 'react-native';
 import { queryClient } from '@/api/queryClient';
 import { queryKeys } from '@/api/queryKeys';
 import { useToast } from '@/components/ui';
@@ -6,7 +7,9 @@ import { CHAT_PAGE_SIZE } from '@/features/chat/api/chatApi';
 import { useChatStore } from '@/features/chat/services/chatStore';
 import { mergeChatMessages } from '@/features/chat/utils/chatMessages';
 import { useProviderProfile } from '@/features/provider/hooks/useProviderData';
+import { getActiveVoiceCallApi } from '@/features/voice/api/voiceApi';
 import { useVoiceCall } from '@/features/voice/context/VoiceCallProvider';
+import { useVoiceCallStore } from '@/features/voice/stores/voiceCallStore';
 import { useWebSocketSubscription } from '@/hooks/useWebSocket';
 import { wsClient } from '@/services/wsClient';
 import { useAuthStore } from '@/stores/authStore';
@@ -359,4 +362,42 @@ export function useRealtimeNotifications(options?: { booking?: ActiveBooking | n
       }
     });
   }, [canChat, user?.id, notifRole, targetBookingId]);
+
+  // 5. Hydrate any currently ringing/active voice call on mount, WS reconnect, or app foreground resume
+  useEffect(() => {
+    if (!isAuthenticated || !targetBookingId || !isNonTerminal || !canChat) {
+      return;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
+
+    const syncActiveCall = () => {
+      if (useVoiceCallStore.getState().activeCall) return;
+      getActiveVoiceCallApi(targetBookingId, controller.signal)
+        .then((active) => {
+          if (!cancelled && active && !useVoiceCallStore.getState().activeCall) {
+            handleIncomingVoiceCall(active);
+          }
+        })
+        .catch(() => {
+          // Non-fatal: STOMP events still deliver incoming calls
+        });
+    };
+
+    syncActiveCall();
+    const unsubReconnect = wsClient.onReconnect(syncActiveCall);
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        syncActiveCall();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      unsubReconnect();
+      appStateSub.remove();
+    };
+  }, [isAuthenticated, targetBookingId, isNonTerminal, canChat, handleIncomingVoiceCall]);
 }

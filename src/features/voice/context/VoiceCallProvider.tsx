@@ -46,10 +46,10 @@ const VoiceCallContext = createContext<VoiceCallContextValue>({
   voiceEnabled: false,
   isStarting: false,
   activeCall: null,
-  startCall: async () => {},
-  handleIncomingEvent: () => {},
-  handleCallAcceptedEvent: () => {},
-  handleCallEndedEvent: () => {},
+  startCall: async () => { },
+  handleIncomingEvent: () => { },
+  handleCallAcceptedEvent: () => { },
+  handleCallEndedEvent: () => { },
 });
 
 async function ensureMicrophonePermission(): Promise<boolean> {
@@ -106,6 +106,19 @@ export function VoiceCallProvider({ children }: { children: ReactNode }) {
         await sc.leave();
       } catch {
         // Ignore leave errors during cleanup
+      }
+    }
+  }, []);
+
+  const resetStreamClient = useCallback(async () => {
+    const client = streamClientRef.current;
+    streamClientRef.current = null;
+    setStreamClient(null);
+    if (client) {
+      try {
+        await client.disconnectUser();
+      } catch {
+        // Ignore disconnect errors during recovery
       }
     }
   }, []);
@@ -202,7 +215,7 @@ export function VoiceCallProvider({ children }: { children: ReactNode }) {
     if (status !== 'authenticated' || !user) {
       void teardownStreamCall();
       if (streamClientRef.current) {
-        void streamClientRef.current.disconnectUser().catch(() => {});
+        void streamClientRef.current.disconnectUser().catch(() => { });
         streamClientRef.current = null;
         setStreamClient(null);
       }
@@ -260,20 +273,28 @@ export function VoiceCallProvider({ children }: { children: ReactNode }) {
         return;
       }
       setIsStarting(true);
+      let createdCall: VoiceCallResponse | null = null;
       try {
-        const created = await startVoiceCallApi(bookingId);
-        useVoiceCallStore.getState().setActiveCall(created, false);
-        await joinAudioOnlyCall(created);
+        createdCall = await startVoiceCallApi(bookingId);
+        useVoiceCallStore.getState().setActiveCall(createdCall, false);
+        await joinAudioOnlyCall(createdCall);
       } catch (err) {
         const normalized = normalizeApiError(err);
         showToast(normalized.message || 'Không thể khởi tạo cuộc gọi thoại.', 'error');
+        if (createdCall) {
+          handledEndedCallIdsRef.current.add(createdCall.id);
+          await endVoiceCallApi(createdCall.bookingId, createdCall.id, 'JOIN_FAILED').catch(
+            () => { },
+          );
+        }
         await teardownStreamCall();
+        await resetStreamClient();
         useVoiceCallStore.getState().setActiveCall(null);
       } finally {
         setIsStarting(false);
       }
     },
-    [voiceEnabled, isStarting, joinAudioOnlyCall, teardownStreamCall, showToast],
+    [voiceEnabled, isStarting, joinAudioOnlyCall, teardownStreamCall, resetStreamClient, showToast],
   );
 
   const handleIncomingEvent = useCallback(
@@ -320,131 +341,139 @@ export function VoiceCallProvider({ children }: { children: ReactNode }) {
   const handleAccept = useCallback(async () => {
     const current = useVoiceCallStore.getState().activeCall;
     if (!current) return;
+    let acceptedCall: VoiceCallResponse | null = null;
     try {
-      const updated = await acceptVoiceCallApi(current.bookingId, current.id);
-      useVoiceCallStore.getState().setActiveCall(updated, true);
-      await joinAudioOnlyCall(updated);
+      acceptedCall = await acceptVoiceCallApi(current.bookingId, current.id);
+      useVoiceCallStore.getState().setActiveCall(acceptedCall, true);
+      await joinAudioOnlyCall(acceptedCall);
     } catch (err) {
       showToast(normalizeApiError(err).message || 'Không thể chấp nhận cuộc gọi.', 'error');
+      if (acceptedCall) {
+        handledEndedCallIdsRef.current.add(acceptedCall.id);
+        await endVoiceCallApi(acceptedCall.bookingId, acceptedCall.id, 'JOIN_FAILED').catch(
+          () => { },
+        );
+      }
       await teardownStreamCall();
+      await resetStreamClient();
       useVoiceCallStore.getState().setActiveCall(null);
     }
-  }, [joinAudioOnlyCall, teardownStreamCall, showToast]);
+}, [joinAudioOnlyCall, teardownStreamCall, resetStreamClient, showToast]);
 
-  const handleReject = useCallback(async () => {
-    const current = useVoiceCallStore.getState().activeCall;
-    if (!current) return;
-    try {
-      await rejectVoiceCallApi(current.bookingId, current.id);
-    } finally {
-      handledEndedCallIdsRef.current.add(current.id);
-      await teardownStreamCall();
-      useVoiceCallStore.getState().setActiveCall(null);
-    }
-  }, [teardownStreamCall]);
+const handleReject = useCallback(async () => {
+  const current = useVoiceCallStore.getState().activeCall;
+  if (!current) return;
+  try {
+    await rejectVoiceCallApi(current.bookingId, current.id);
+  } finally {
+    handledEndedCallIdsRef.current.add(current.id);
+    await teardownStreamCall();
+    useVoiceCallStore.getState().setActiveCall(null);
+  }
+}, [teardownStreamCall]);
 
-  const handleHangup = useCallback(async () => {
-    const current = useVoiceCallStore.getState().activeCall;
-    if (!current) return;
-    try {
-      await endVoiceCallApi(current.bookingId, current.id, 'HANGUP');
-    } finally {
-      handledEndedCallIdsRef.current.add(current.id);
-      await teardownStreamCall();
-      useVoiceCallStore.getState().setActiveCall(null);
-    }
-  }, [teardownStreamCall]);
+const handleHangup = useCallback(async () => {
+  const current = useVoiceCallStore.getState().activeCall;
+  if (!current) return;
+  try {
+    await endVoiceCallApi(current.bookingId, current.id, 'HANGUP');
+  } finally {
+    handledEndedCallIdsRef.current.add(current.id);
+    await teardownStreamCall();
+    useVoiceCallStore.getState().setActiveCall(null);
+  }
+}, [teardownStreamCall]);
 
-  const handleToggleMute = useCallback(async () => {
-    const sc = currentStreamCallRef.current;
-    if (!sc) return;
-    try {
-      await sc.microphone.toggle();
-      useVoiceCallStore.getState().setMuted(!useVoiceCallStore.getState().isMuted);
-    } catch {
-      showToast('Không thể thay đổi trạng thái micro.', 'error');
-    }
-  }, [showToast]);
+const handleToggleMute = useCallback(async () => {
+  const sc = currentStreamCallRef.current;
+  if (!sc) return;
+  try {
+    await sc.microphone.toggle();
+    useVoiceCallStore.getState().setMuted(!useVoiceCallStore.getState().isMuted);
+  } catch {
+    showToast('Không thể thay đổi trạng thái micro.', 'error');
+  }
+}, [showToast]);
 
-  const handleToggleSpeaker = useCallback(() => {
-    try {
-      const next = !useVoiceCallStore.getState().isSpeakerOn;
-      callManager.speaker.setForceSpeakerphoneOn(next);
-      useVoiceCallStore.getState().setSpeakerOn(next);
-    } catch {
-      showToast('Không thể chuyển đổi loa ngoài.', 'error');
-    }
-  }, [showToast]);
+const handleToggleSpeaker = useCallback(() => {
+  try {
+    const next = !useVoiceCallStore.getState().isSpeakerOn;
+    callManager.speaker.setForceSpeakerphoneOn(next);
+    useVoiceCallStore.getState().setSpeakerOn(next);
+  } catch {
+    showToast('Không thể chuyển đổi loa ngoài.', 'error');
+  }
+}, [showToast]);
 
-  const counterpartName = activeCall
-    ? activeCall.callerId === user?.id
-      ? activeCall.calleeName
-      : activeCall.callerName
-    : '';
+const counterpartName = activeCall
+  ? activeCall.callerId === user?.id
+    ? activeCall.calleeName
+    : activeCall.callerName
+  : '';
 
-  const contextValue = useMemo<VoiceCallContextValue>(
-    () => ({
-      voiceEnabled,
-      isStarting,
-      activeCall,
-      startCall,
-      handleIncomingEvent,
-      handleCallAcceptedEvent,
-      handleCallEndedEvent,
-    }),
-    [
-      voiceEnabled,
-      isStarting,
-      activeCall,
-      startCall,
-      handleIncomingEvent,
-      handleCallAcceptedEvent,
-      handleCallEndedEvent,
-    ],
-  );
+const contextValue = useMemo<VoiceCallContextValue>(
+  () => ({
+    voiceEnabled,
+    isStarting,
+    activeCall,
+    startCall,
+    handleIncomingEvent,
+    handleCallAcceptedEvent,
+    handleCallEndedEvent,
+  }),
+  [
+    voiceEnabled,
+    isStarting,
+    activeCall,
+    startCall,
+    handleIncomingEvent,
+    handleCallAcceptedEvent,
+    handleCallEndedEvent,
+  ],
+);
 
-  const modal = activeCall ? (
-    <VoiceCallModal
-      call={activeCall}
-      isIncoming={isIncoming}
-      isMuted={isMuted}
-      isSpeakerOn={isSpeakerOn}
-      isConnecting={isConnecting}
-      isReconnecting={isReconnecting}
-      elapsedSeconds={elapsedSeconds}
-      errorMessage={errorMessage}
-      counterpartName={counterpartName || 'Đối tác MotoFix'}
-      onAccept={() => {
-        void handleAccept();
-      }}
-      onReject={() => {
-        void handleReject();
-      }}
-      onHangup={() => {
-        void handleHangup();
-      }}
-      onToggleMute={() => {
-        void handleToggleMute();
-      }}
-      onToggleSpeaker={handleToggleSpeaker}
-    />
-  ) : null;
+const modal = activeCall ? (
+  <VoiceCallModal
+    call={activeCall}
+    isIncoming={isIncoming}
+    isMuted={isMuted}
+    isSpeakerOn={isSpeakerOn}
+    isConnecting={isConnecting}
+    isReconnecting={isReconnecting}
+    elapsedSeconds={elapsedSeconds}
+    errorMessage={errorMessage}
+    counterpartName={counterpartName || 'Đối tác MotoFix'}
+    onAccept={() => {
+      void handleAccept();
+    }}
+    onReject={() => {
+      void handleReject();
+    }}
+    onHangup={() => {
+      void handleHangup();
+    }}
+    onToggleMute={() => {
+      void handleToggleMute();
+    }}
+    onToggleSpeaker={handleToggleSpeaker}
+  />
+) : null;
 
-  return (
-    <VoiceCallContext.Provider value={contextValue}>
-      {streamClient ? (
-        <StreamVideo client={streamClient}>
-          {children}
-          {modal}
-        </StreamVideo>
-      ) : (
-        <>
-          {children}
-          {modal}
-        </>
-      )}
-    </VoiceCallContext.Provider>
-  );
+return (
+  <VoiceCallContext.Provider value={contextValue}>
+    {streamClient ? (
+      <StreamVideo client={streamClient}>
+        {children}
+        {modal}
+      </StreamVideo>
+    ) : (
+      <>
+        {children}
+        {modal}
+      </>
+    )}
+  </VoiceCallContext.Provider>
+);
 }
 
 export function useVoiceCall(): VoiceCallContextValue {

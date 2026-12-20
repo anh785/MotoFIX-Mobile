@@ -17,6 +17,13 @@
         "NSCameraUsageDescription": "MotoFix cần quyền máy ảnh để chụp ảnh sự cố xe và giấy tờ xác minh.",
         "NSMicrophoneUsageDescription": "MotoFix cần quyền micro để thực hiện cuộc gọi thoại trực tiếp trong đơn cứu hộ.",
         "NSPhotoLibraryUsageDescription": "MotoFix cần quyền truy cập thư viện ảnh để tải ảnh đại diện, ảnh sự cố xe và tin nhắn.",
+        "ITSAppUsesNonExemptEncryption": false,
+        "LSApplicationQueriesSchemes": [
+          "tel",
+          "mailto",
+          "maps",
+          "comgooglemaps"
+        ],
         "UIBackgroundModes": [
           "location",
           "remote-notification",
@@ -46,7 +53,7 @@
       ]
     },
     "web": {
-      "output": "server",
+      "output": "single",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [

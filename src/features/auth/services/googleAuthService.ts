@@ -1,8 +1,13 @@
 import { Platform } from 'react-native';
 import { env } from '@/config/env';
+import { isGoogleSignInConfiguredForPlatform } from '@/config/envPure';
 
 export function isGoogleSignInConfigured(): boolean {
-  return Boolean(env.googleWebClientId);
+  return isGoogleSignInConfiguredForPlatform(Platform.OS, {
+    webClientId: env.googleWebClientId,
+    iosClientId: env.googleIosClientId,
+    iosUrlScheme: env.googleIosUrlScheme,
+  });
 }
 
 type GoogleSigninModule = typeof import('@react-native-google-signin/google-signin');
@@ -33,9 +38,11 @@ function ensureConfigured(mod: GoogleSigninModule): void {
 }
 
 export async function signInWithGoogleNative(): Promise<{ idToken: string }> {
-  if (!env.googleWebClientId) {
+  if (!isGoogleSignInConfigured()) {
     throw new Error(
-      'Đăng nhập bằng Google chưa được cấu hình (thiếu EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID).',
+      Platform.OS === 'ios'
+        ? 'Đăng nhập bằng Google trên iOS chưa được cấu hình đầy đủ (cần EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID, EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID và EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME).'
+        : 'Đăng nhập bằng Google chưa được cấu hình (thiếu EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID).',
     );
   }
 

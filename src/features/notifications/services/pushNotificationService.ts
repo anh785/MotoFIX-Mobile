@@ -121,6 +121,10 @@ export async function registerCurrentDevicePushToken(
   if (Platform.OS === 'web') {
     return null;
   }
+  // iOS Simulator does not support APNs; keep Android Emulator FCM registration intact.
+  if (Platform.OS === 'ios' && !Device.isDevice) {
+    return null;
+  }
 
   const normalizedRole = role.toUpperCase();
   if (normalizedRole !== 'CUSTOMER' && normalizedRole !== 'PROVIDER') {

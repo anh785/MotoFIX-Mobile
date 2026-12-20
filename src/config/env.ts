@@ -1,4 +1,11 @@
-export type AppEnvName = 'development' | 'staging' | 'production';
+import { Platform } from 'react-native';
+import {
+  normalizePlatformDevUrl,
+  resolvePlatformDefaultApiUrl,
+  type AppEnvName,
+} from './envPure';
+
+export type { AppEnvName };
 
 export interface AppEnvConfig {
   appEnv: AppEnvName;
@@ -17,8 +24,15 @@ export interface AppEnvConfig {
   validationWarnings: string[];
 }
 
-const DEFAULT_API_BASE_URL = 'http://10.0.2.2:8080/api';
 const DEFAULT_API_TIMEOUT_MS = 15_000;
+
+function getRuntimePlatformOs(): string {
+  try {
+    return Platform?.OS ?? 'android';
+  } catch {
+    return 'android';
+  }
+}
 
 function trimOrNull(value: string | undefined): string | null {
   if (typeof value !== 'string') return null;
@@ -74,9 +88,11 @@ function loadEnvConfig(): AppEnvConfig {
   const warnings: string[] = [];
 
   const appEnv = parseAppEnv(trimOrNull(process.env.EXPO_PUBLIC_APP_ENV));
+  const platformOs = getRuntimePlatformOs();
+  const defaultApiBaseUrl = resolvePlatformDefaultApiUrl(platformOs);
 
   const rawApiBase = trimOrNull(process.env.EXPO_PUBLIC_API_BASE_URL);
-  let apiBaseUrl = DEFAULT_API_BASE_URL;
+  let apiBaseUrl = defaultApiBaseUrl;
 
   if (rawApiBase) {
     try {
@@ -84,20 +100,28 @@ function loadEnvConfig(): AppEnvConfig {
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
         warnings.push('EXPO_PUBLIC_API_BASE_URL phải sử dụng giao thức http:// hoặc https://.');
       } else {
-        apiBaseUrl = normalizeUrlWithoutTrailingSlash(rawApiBase);
+        apiBaseUrl = normalizePlatformDevUrl(
+          normalizeUrlWithoutTrailingSlash(rawApiBase),
+          platformOs,
+          appEnv,
+        );
       }
     } catch {
       warnings.push('EXPO_PUBLIC_API_BASE_URL không phải URL hợp lệ; đang dùng mặc định.');
     }
   } else {
     warnings.push(
-      'Chưa cấu hình EXPO_PUBLIC_API_BASE_URL; đang dùng mặc định local Android Emulator (http://10.0.2.2:8080/api).',
+      `Chưa cấu hình EXPO_PUBLIC_API_BASE_URL; đang dùng mặc định local (${defaultApiBaseUrl}).`,
     );
   }
 
   const apiOrigin = deriveOrigin(apiBaseUrl);
   const healthCheckUrl = `${apiOrigin}/health`;
-  const wsUrl = deriveWsUrl(apiOrigin, trimOrNull(process.env.EXPO_PUBLIC_WS_URL));
+  const rawWsUrl = trimOrNull(process.env.EXPO_PUBLIC_WS_URL);
+  const normalizedRawWsUrl = rawWsUrl
+    ? normalizePlatformDevUrl(rawWsUrl, platformOs, appEnv)
+    : null;
+  const wsUrl = deriveWsUrl(apiOrigin, normalizedRawWsUrl);
 
   const rawTimeout = trimOrNull(process.env.EXPO_PUBLIC_API_TIMEOUT_MS);
   const parsedTimeout = rawTimeout ? Number(rawTimeout) : DEFAULT_API_TIMEOUT_MS;
@@ -131,7 +155,11 @@ function loadEnvConfig(): AppEnvConfig {
     try {
       const parsed = new URL(rawWebAdminUrl);
       if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-        webAdminUrl = normalizeUrlWithoutTrailingSlash(rawWebAdminUrl);
+        webAdminUrl = normalizePlatformDevUrl(
+          normalizeUrlWithoutTrailingSlash(rawWebAdminUrl),
+          platformOs,
+          appEnv,
+        );
       } else {
         warnings.push('EXPO_PUBLIC_WEB_ADMIN_URL phải sử dụng http:// hoặc https://.');
       }

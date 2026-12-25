@@ -24,6 +24,15 @@ module.exports = ({ config }) => {
     ]);
   }
 
+  const sentryOrg = (process.env.SENTRY_ORG || '').trim();
+  const sentryProject = (process.env.SENTRY_PROJECT || '').trim();
+  const sentryPluginOptions = {
+    url: 'https://sentry.io/',
+    ...(sentryOrg ? { organization: sentryOrg } : {}),
+    ...(sentryProject ? { project: sentryProject } : {}),
+  };
+  basePlugins.push(['@sentry/react-native/expo', sentryPluginOptions]);
+
   return {
     ...config,
     android: {

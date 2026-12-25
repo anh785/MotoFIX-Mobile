@@ -10,6 +10,7 @@
     "@react-native-community/netinfo": "12.0.1",
     "@react-native-google-signin/google-signin": "^17.0.0",
     "@rnmapbox/maps": "^10.3.19",
+    "@sentry/react-native": "~8.28.1",
     "@stomp/stompjs": "^7.5.0",
     "@stream-io/react-native-webrtc": "^156.0.2",
     "@stream-io/video-react-native-sdk": "^1.49.2",

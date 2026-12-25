@@ -161,6 +161,23 @@ jest.mock('@stream-io/video-react-native-sdk', () => ({
 
 jest.mock('@stream-io/react-native-webrtc', () => ({}));
 
+jest.mock('@sentry/react-native', () => ({
+  init: jest.fn(),
+  captureException: jest.fn(() => 'mock-sentry-event-id'),
+  captureMessage: jest.fn(() => 'mock-sentry-message-id'),
+  addBreadcrumb: jest.fn(),
+  withScope: jest.fn((callback: (scope: Record<string, unknown>) => unknown) => {
+    const scope = {
+      setLevel: jest.fn(),
+      setTag: jest.fn(),
+      setContext: jest.fn(),
+      setExtra: jest.fn(),
+    };
+    return callback(scope);
+  }),
+  wrap: jest.fn((component: unknown) => component),
+}));
+
 jest.mock('@expo/vector-icons', () => {
   const mockReact = require('react');
   const { Text } = require('react-native');

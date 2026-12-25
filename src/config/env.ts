@@ -19,6 +19,7 @@ export interface AppEnvConfig {
   googleIosClientId: string | null;
   googleIosUrlScheme: string | null;
   webAdminUrl: string | null;
+  sentryDsn: string | null;
   easProjectId: string;
   validationWarnings: string[];
 }
@@ -156,6 +157,21 @@ function loadEnvConfig(): AppEnvConfig {
       warnings.push('EXPO_PUBLIC_WEB_ADMIN_URL không phải URL hợp lệ.');
     }
   }
+  const rawSentryDsn = trimOrNull(process.env.EXPO_PUBLIC_SENTRY_DSN);
+  let sentryDsn: string | null = null;
+  if (rawSentryDsn) {
+    try {
+      const parsed = new URL(rawSentryDsn);
+      if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.username && parsed.hostname) {
+        sentryDsn = rawSentryDsn;
+      } else {
+        warnings.push('EXPO_PUBLIC_SENTRY_DSN không đúng định dạng DSN hợp lệ; Sentry sẽ tạm tắt.');
+      }
+    } catch {
+      warnings.push('EXPO_PUBLIC_SENTRY_DSN không phải URL DSN hợp lệ; Sentry sẽ tạm tắt.');
+    }
+  }
+
   const easProjectId = '6d52891d-f774-4a76-8a31-f234d62065a2';
 
   return {
@@ -170,6 +186,7 @@ function loadEnvConfig(): AppEnvConfig {
     googleIosClientId,
     googleIosUrlScheme,
     webAdminUrl,
+    sentryDsn,
     easProjectId,
     validationWarnings: warnings,
   };

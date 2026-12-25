@@ -48,3 +48,9 @@ example
 # generated native folders
 /ios
 /android
+
+# Sentry build artifacts & secrets
+.env.sentry-build-plugin
+sentry.properties
+android/sentry.properties
+ios/sentry.properties

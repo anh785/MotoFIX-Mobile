@@ -2,17 +2,24 @@
 import '@/features/provider/services/providerBackgroundLocation';
 import NetInfo from '@react-native-community/netinfo';
 import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { DevSettings } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { registerOfflineDetector } from '@/api/errorHandler';
 import { queryClient, subscribeAppStateFocus } from '@/api/queryClient';
+import { AppErrorBoundary } from '@/components/error/AppErrorBoundary';
 import { OfflineBanner, ToastProvider } from '@/components/ui';
 import { bootstrapSession } from '@/features/auth/services/sessionManager';
 import { usePushNotifications } from '@/features/notifications/hooks/usePushNotifications';
 import { VoiceCallProvider } from '@/features/voice/context/VoiceCallProvider';
+import {
+  initSentry,
+  isSentryDevToolsEnabled,
+  wrapRootWithSentry,
+} from '@/monitoring/sentry';
 import { wsClient } from '@/services/wsClient';
 import { useAuthStore } from '@/stores/authStore';
 import { useNetworkStore } from '@/stores/networkStore';
@@ -23,9 +30,12 @@ function PushNotificationBridge() {
   return null;
 }
 
+initSentry();
 void SplashScreen.preventAutoHideAsync();
 
-export default function RootLayout() {
+let devSentryMenuRegistered = false;
+
+function RootLayout() {
   useEffect(() => {
     let isDeviceOffline = false;
     registerOfflineDetector(() => isDeviceOffline);
@@ -51,6 +61,21 @@ export default function RootLayout() {
       void SplashScreen.hideAsync();
     });
 
+    if (
+      !devSentryMenuRegistered &&
+      isSentryDevToolsEnabled() &&
+      typeof DevSettings?.addMenuItem === 'function'
+    ) {
+      devSentryMenuRegistered = true;
+      try {
+        DevSettings.addMenuItem('Kiểm thử Sentry & Error Boundary', () => {
+          router.push('/dev-sentry' as never);
+        });
+      } catch {
+        // Ignore DevSettings failures in unsupported environments
+      }
+    }
+
     return () => {
       unsubscribeNetInfo();
       unsubscribeFocus();
@@ -62,29 +87,34 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
         <MotoFixThemeProvider initialTheme="customer">
-          <ToastProvider>
-            <VoiceCallProvider>
-              <PushNotificationBridge />
-              <OfflineBanner />
-              <StatusBar style="dark" />
-              <Stack
-                screenOptions={{
-                  headerShown: false,
-                  animation: 'slide_from_right',
-                }}
-              >
-                <Stack.Screen name="index" />
-                <Stack.Screen name="(auth)" />
-                <Stack.Screen name="customer" />
-                <Stack.Screen name="provider" />
-                <Stack.Screen name="admin" />
-                <Stack.Screen name="forbidden" />
-                <Stack.Screen name="+not-found" />
-              </Stack>
-            </VoiceCallProvider>
-          </ToastProvider>
+          <AppErrorBoundary boundaryName="RootLayout">
+            <ToastProvider>
+              <VoiceCallProvider>
+                <PushNotificationBridge />
+                <OfflineBanner />
+                <StatusBar style="dark" />
+                <Stack
+                  screenOptions={{
+                    headerShown: false,
+                    animation: 'slide_from_right',
+                  }}
+                >
+                  <Stack.Screen name="index" />
+                  <Stack.Screen name="(auth)" />
+                  <Stack.Screen name="customer" />
+                  <Stack.Screen name="provider" />
+                  <Stack.Screen name="admin" />
+                  <Stack.Screen name="forbidden" />
+                  <Stack.Screen name="dev-sentry" />
+                  <Stack.Screen name="+not-found" />
+                </Stack>
+              </VoiceCallProvider>
+            </ToastProvider>
+          </AppErrorBoundary>
         </MotoFixThemeProvider>
       </QueryClientProvider>
     </SafeAreaProvider>
   );
 }
+
+export default wrapRootWithSentry(RootLayout);

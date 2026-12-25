@@ -1,6 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import type { ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '@/theme';
 import { AppText } from './AppText';
 import { Button, type ButtonVariant } from './Button';
@@ -34,6 +35,7 @@ export function Dialog({
   onClose,
 }: DialogProps) {
   const { theme } = useAppTheme();
+  const insets = useSafeAreaInsets();
 
   return (
     <Modal
@@ -41,12 +43,22 @@ export function Dialog({
       transparent
       animationType="fade"
       statusBarTranslucent
+      navigationBarTranslucent
       onRequestClose={() => {
         if (!loading) onClose();
       }}
     >
       <Pressable
-        style={[styles.overlay, { backgroundColor: theme.colors.overlay }]}
+        style={[
+          styles.overlay,
+          {
+            backgroundColor: theme.colors.overlay,
+            paddingTop: Math.max(16, insets.top + 16),
+            paddingBottom: Math.max(16, insets.bottom + 16),
+            paddingLeft: Math.max(16, insets.left + 16),
+            paddingRight: Math.max(16, insets.right + 16),
+          },
+        ]}
         onPress={() => {
           if (!loading) onClose();
         }}

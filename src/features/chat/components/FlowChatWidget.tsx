@@ -13,7 +13,6 @@ import {
   ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
-  Linking,
   Modal,
   Platform,
   Pressable,
@@ -57,7 +56,6 @@ import {
   formatChatDateDivider,
   formatChatTime,
   getChatDateKey,
-  sanitizePhoneForDial,
   validateChatMediaAsset,
   validateChatSubmission,
 } from '../utils/chatMessages';
@@ -349,21 +347,6 @@ export function FlowChatWidget({
     messages.find((m) => m.senderId !== user?.id)?.senderName ||
     (role === 'CUSTOMER' ? 'Thợ sửa xe phụ trách' : 'Khách hàng');
 
-  const dialPhone = sanitizePhoneForDial(contactQuery.data?.counterpartPhone);
-  const canDial = Boolean(canSend && contactQuery.data?.canCall && dialPhone);
-
-  const handleCallCounterpart = async () => {
-    if (!canDial || !dialPhone) {
-      showToast('Đối phương chưa có số điện thoại liên hệ hợp lệ.', 'info');
-      return;
-    }
-    try {
-      await Linking.openURL(`tel:${dialPhone}`);
-    } catch {
-      showToast('Thiết bị không hỗ trợ mở trình gọi điện.', 'error');
-    }
-  };
-
   const enqueuePickerAsset = (asset: ImagePicker.ImagePickerAsset) => {
     const fileName =
       asset.fileName ||
@@ -533,7 +516,8 @@ export function FlowChatWidget({
           styles.fab,
           theme.shadows.lg,
           {
-            bottom: 16,
+            bottom: insets.bottom + 16,
+            right: insets.right + 16,
             backgroundColor: theme.colors.primary,
             borderColor: theme.colors.white,
           },
@@ -624,32 +608,6 @@ export function FlowChatWidget({
                     style={{ color: '#047857' }}
                   >
                     Gọi thoại
-                  </AppText>
-                </Pressable>
-              ) : null}
-              {canSend ? (
-                <Pressable
-                  onPress={() => {
-                    void handleCallCounterpart();
-                  }}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Gọi ${resolvedCounterpart}`}
-                  style={[
-                    styles.callBtn,
-                    {
-                      backgroundColor: theme.colors.primaryLight,
-                      borderColor: theme.colors.primaryBorder,
-                    },
-                  ]}
-                >
-                  <Feather name="phone" size={14} color={theme.colors.primaryDark} />
-                  <AppText
-                    variant="caption"
-                    weight={theme.fontWeights.bold}
-                    style={{ color: theme.colors.primaryDark }}
-                  >
-                    Gọi
                   </AppText>
                 </Pressable>
               ) : null}
@@ -1065,7 +1023,6 @@ export function FlowChatWidget({
 const styles = StyleSheet.create({
   fab: {
     position: 'absolute',
-    right: 16,
     width: 54,
     height: 54,
     borderRadius: 27,

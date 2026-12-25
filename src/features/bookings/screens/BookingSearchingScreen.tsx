@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -13,6 +14,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { normalizeApiError } from '@/api/errorHandler';
 import { Header, Screen } from '@/components/layout';
 import { MotoFixMap } from '@/components/map/MotoFixMap';
@@ -87,6 +89,7 @@ function OfferDetailModal({
   selecting: boolean;
 }) {
   const { theme } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const { data: publicProfile } = usePublicProviderProfile(offer?.providerId);
 
   if (!offer) return null;
@@ -96,8 +99,25 @@ function OfferDetailModal({
   const distanceLabel = formatDistanceMeters(offer.distanceM) ?? 'Chưa có';
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.modalBackdrop}>
+    <Modal
+      visible
+      transparent
+      statusBarTranslucent
+      navigationBarTranslucent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <View
+        style={[
+          styles.modalBackdrop,
+          {
+            paddingTop: Math.max(14, insets.top + 12),
+            paddingBottom: insets.bottom + 14,
+            paddingLeft: Math.max(14, insets.left + 14),
+            paddingRight: Math.max(14, insets.right + 14),
+          },
+        ]}
+      >
         <View
           style={[
             styles.modalCard,
@@ -226,6 +246,7 @@ export function BookingSearchingScreen({
 }) {
   const { theme } = useAppTheme();
   const { showToast } = useToast();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const wsStatus = useWebSocketStatus();
 
@@ -306,8 +327,30 @@ export function BookingSearchingScreen({
   const [confirmOffer, setConfirmOffer] = useState<BookingOfferSummary | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
+  const [cancelKeyboardVisible, setCancelKeyboardVisible] = useState(false);
   const countdownVerifiedForRef = useRef<string | null>(null);
   const searchLockRef = useRef(false);
+
+  useEffect(() => {
+    if (!cancelOpen) return;
+    const showSub = Keyboard.addListener('keyboardDidShow', () =>
+      setCancelKeyboardVisible(true),
+    );
+    const hideSub = Keyboard.addListener('keyboardDidHide', () =>
+      setCancelKeyboardVisible(false),
+    );
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [cancelOpen]);
+
+  const modalBackdropInsetsStyle = {
+    paddingTop: Math.max(14, insets.top + 12),
+    paddingBottom: insets.bottom + 14,
+    paddingLeft: Math.max(14, insets.left + 14),
+    paddingRight: Math.max(14, insets.right + 14),
+  };
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -955,6 +998,7 @@ export function BookingSearchingScreen({
         visible={summaryOpen}
         transparent
         statusBarTranslucent
+        navigationBarTranslucent
         animationType="slide"
         onRequestClose={() => {
           if (summaryLightboxIndex !== null) {
@@ -964,7 +1008,7 @@ export function BookingSearchingScreen({
           }
         }}
       >
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, modalBackdropInsetsStyle]}>
           <View
             style={[
               styles.modalCard,
@@ -979,7 +1023,10 @@ export function BookingSearchingScreen({
                 <Feather name="x" size={22} color={theme.colors.text} />
               </Pressable>
             </View>
-            <ScrollView contentContainerStyle={styles.modalBody}>
+            <ScrollView
+              contentContainerStyle={styles.modalBody}
+              showsVerticalScrollIndicator={false}
+            >
               <View style={styles.summaryRow}>
                 <AppText variant="label" tone="subtext">
                   VỊ TRÍ
@@ -1053,15 +1100,25 @@ export function BookingSearchingScreen({
       <Modal
         visible={cancelOpen}
         transparent
+        statusBarTranslucent
+        navigationBarTranslucent
         animationType="fade"
         onRequestClose={() => {
           setCancelOpen(false);
+          setCancelKeyboardVisible(false);
           setCancelReason('');
         }}
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.modalBackdrop}
+          style={[
+            styles.modalBackdrop,
+            modalBackdropInsetsStyle,
+            {
+              paddingBottom:
+                cancelOpen && cancelKeyboardVisible ? 14 : insets.bottom + 14,
+            },
+          ]}
         >
           <View
             style={[
@@ -1072,23 +1129,30 @@ export function BookingSearchingScreen({
             <AppText variant="h3" weight={theme.fontWeights.extrabold}>
               Hủy đơn cứu hộ
             </AppText>
-            <AppText variant="body" tone="subtext">
-              Bạn có chắc chắn muốn hủy yêu cầu cứu hộ đang tìm thợ này không?
-            </AppText>
-            <Input
-              label="Lý do hủy đơn (không bắt buộc)"
-              placeholder="Ví dụ: Đã tự xử lý được sự cố"
-              value={cancelReason}
-              onChangeText={setCancelReason}
-              maxLength={300}
-              returnKeyType="done"
-            />
+            <ScrollView
+              contentContainerStyle={styles.modalBody}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <AppText variant="body" tone="subtext">
+                Bạn có chắc chắn muốn hủy yêu cầu cứu hộ đang tìm thợ này không?
+              </AppText>
+              <Input
+                label="Lý do hủy đơn (không bắt buộc)"
+                placeholder="Ví dụ: Đã tự xử lý được sự cố"
+                value={cancelReason}
+                onChangeText={setCancelReason}
+                maxLength={300}
+                returnKeyType="done"
+              />
+            </ScrollView>
             <View style={styles.modalActions}>
               <Button
                 title="Tiếp tục tìm thợ"
                 variant="secondary"
                 onPress={() => {
                   setCancelOpen(false);
+                  setCancelKeyboardVisible(false);
                   setCancelReason('');
                 }}
                 style={styles.flex1}
